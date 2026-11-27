@@ -1393,8 +1393,9 @@ select {
 }
 .card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 4px 10px;
   margin-bottom: 8px;
 }
 .card-head .syn-title {
@@ -1565,4 +1566,119 @@ select {
 }
 .pr-note.ghost-change {
   box-shadow: 0 0 0 2px var(--solo);
+}
+
+/* ---------- AI ---------- */
+
+.ai-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-left: 4px;
+  background: #4a5260;
+  vertical-align: middle;
+}
+.ai-dot.ready {
+  background: var(--ok);
+}
+.ai-dot.checking {
+  background: var(--solo);
+}
+.ai-pill {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #2b2f36;
+  color: var(--muted);
+}
+.ai-pill.ready {
+  background: #23392b;
+  color: var(--ok);
+}
+.ai-pill.broken {
+  background: #3a2221;
+  color: var(--mute);
+}
+.card.disabled {
+  opacity: 0.55;
+}
+.ai-url {
+  width: 220px;
+}
+.ai-wide {
+  flex: 1;
+}
+.ai-path,
+.ai-prompt {
+  flex: 1;
+  min-width: 240px;
+}
+.ai-help {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.ai-help pre {
+  background: #0d0f12;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 6px 8px;
+  color: var(--text);
+  user-select: text;
+}
+.ai-error {
+  font-size: 12px;
+  color: var(--mute);
+  margin-top: 4px;
+}
+.ai-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 6px 0;
+}
+.ai-bar {
+  width: 200px;
+  height: 6px;
+  border-radius: 3px;
+  background: #0d0f12;
+  overflow: hidden;
+}
+.ai-bar div {
+  height: 100%;
+  background: var(--accent);
+  transition: width 200ms;
+}
+.ai-result {
+  background: var(--panel);
+  border: 1px dashed #6fd3ff;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.ai-result-title {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.ai-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 2px 0;
+}
+.ai-file .lib-name {
+  flex: 1;
+}
+.lib-search-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.lib-search-row .lib-search {
+  flex: 1;
+  min-width: 0;
 }

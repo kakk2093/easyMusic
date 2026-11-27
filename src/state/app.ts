@@ -4,6 +4,7 @@ import { swingOffset } from '../audio/mixTypes'
 import type { Song } from '../song/types'
 import { mixParamsFor } from '../song/mixParams'
 import { Store } from './store'
+import { Ai } from './ai'
 import { Library } from './library'
 import { SampleLibrary } from './samples'
 import { Slicer } from './slicer'
@@ -17,6 +18,7 @@ export const store = new Store()
 export const samples = new SampleLibrary(engine, store)
 export const library = new Library()
 export const slicer = new Slicer(engine, store, samples)
+export const ai = new Ai(library, store)
 /** Song as played: with "listen with draft" on, the draft's pattern sounds as if accepted. */
 let previewCache: { song: Song; draft: unknown; on: boolean; out: Song } | null = null
 function playedSong(): Song {
@@ -61,8 +63,9 @@ store.subscribe(syncEngine)
 
 void samples.loadAll(store.getState().song, async () => null)
 void library.restore()
+void ai.check()
 
 if (import.meta.env.DEV) {
   // Handles for debugging and timing checks from the browser console.
-  Object.assign(window, { __easyMusic: { engine, store, samples, transport, library, slicer } })
+  Object.assign(window, { __easyMusic: { engine, store, samples, transport, library, slicer, ai } })
 }

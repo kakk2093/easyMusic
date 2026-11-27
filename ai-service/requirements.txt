@@ -1,0 +1,7 @@
+# Core: enough to run the service in fake mode (EASYMUSIC_AI_FAKE=1) and the tests.
+fastapi>=0.115
+uvicorn>=0.30
+python-multipart>=0.0.9
+numpy>=1.26
+soundfile>=0.12
+soxr>=0.4

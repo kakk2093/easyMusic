@@ -11,6 +11,8 @@ export interface LibraryEntry {
   folder: string
   handle?: FileSystemFileHandle
   file?: File
+  /** Fetched on use (AI search results that are not in the library folder). */
+  url?: string
 }
 
 export interface LibraryState {
@@ -58,6 +60,8 @@ export class Library {
   private readonly listeners = new Set<() => void>()
   private dir: FileSystemDirectoryHandle | null = null
   private nextId = 1
+  /** Entries that are not listed (e.g. AI search hits served by the AI service). */
+  private readonly remote = new Map<string, LibraryEntry>()
 
   getState = (): LibraryState => this.state
 
@@ -138,25 +142,51 @@ export class Library {
     }
   }
 
-  /** Add loose files (any browser). A file with the same name replaces the earlier one. */
-  addFiles(files: Iterable<File>): void {
+  /** Add loose files (any browser). A file with the same name in the same group replaces the earlier one. */
+  addFiles(files: Iterable<File>, folder = 'Added'): LibraryEntry[] {
     let entries = this.state.entries
+    const added: LibraryEntry[] = []
     for (const f of files) {
       if (!AUDIO.test(f.name)) continue
-      entries = entries.filter((e) => !(e.file && !e.handle && e.name === f.name))
-      entries = [...entries, { id: `lib${this.nextId++}`, name: f.name, folder: 'Added', file: f }]
+      entries = entries.filter((e) => !(e.file && !e.handle && e.folder === folder && e.name === f.name))
+      const entry = { id: `lib${this.nextId++}`, name: f.name, folder, file: f }
+      entries = [...entries, entry]
+      added.push(entry)
     }
     this.set({ entries })
+    return added
+  }
+
+  /** Entry of the library folder at this relative path, if the library shows that folder. */
+  findByPath(folder: string, name: string): LibraryEntry | undefined {
+    return this.state.entries.find((e) => e.handle && e.folder === folder && e.name === name)
+  }
+
+  /** Unlisted entry fetched from a URL on use (same id for the same URL). */
+  remoteEntry(path: string, url: string): LibraryEntry {
+    let e = this.remote.get(url)
+    if (!e) {
+      const parts = path.split('/')
+      e = { id: `lib${this.nextId++}`, name: parts.pop() ?? path, folder: parts.join('/'), url }
+      this.remote.set(url, e)
+    }
+    return e
   }
 
   entry(id: string): LibraryEntry | undefined {
-    return this.state.entries.find((e) => e.id === id)
+    return this.state.entries.find((e) => e.id === id) ?? [...this.remote.values()].find((e) => e.id === id)
   }
 
   async getFile(id: string): Promise<File> {
     const e = this.entry(id)
     if (!e) throw new Error('Sample not found in the library')
     if (e.file) return e.file
+    if (e.url) {
+      const res = await fetch(e.url)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      e.file = new File([await res.blob()], e.name)
+      return e.file
+    }
     return e.handle!.getFile()
   }
 }

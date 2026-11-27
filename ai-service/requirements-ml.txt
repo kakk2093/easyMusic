@@ -1,0 +1,12 @@
+# Real models. Install PyTorch with CUDA first (see README), then:
+#   pip install -r requirements-ml.txt
+transformers>=4.44
+# Demucs is installed without its pinned torchaudio range (see README):
+#   pip install --no-deps demucs==4.0.1
+dora-search
+einops
+julius
+lameenc
+openunmix
+pyyaml
+tqdm

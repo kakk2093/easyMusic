@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { store, transport } from '../state/app'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { ai, store, transport } from '../state/app'
 import { currentProjectName, saveSong } from '../state/projectActions'
 import { LIMITS } from '../song/types'
 import { useAppState } from './hooks'
+import { AiView } from './AiView'
 import { ArrangementView } from './ArrangementView'
 import { LibraryPanel } from './LibraryPanel'
 import { SamplerView } from './SamplerView'
@@ -25,7 +26,8 @@ export function App() {
   const draft = useAppState((s) => s.draft)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [drumsOpen, setDrumsOpen] = useState(true)
-  const [view, setView] = useState<'pattern' | 'song' | 'mixer' | 'sampler'>('pattern')
+  const [view, setView] = useState<'pattern' | 'song' | 'mixer' | 'sampler' | 'ai'>('pattern')
+  const aiStatus = useSyncExternalStore(ai.subscribe, () => ai.getState().status)
   const [libraryOpen, setLibraryOpen] = useState(true)
   const selected = tracks.find((t) => t.id === selectedId) ?? tracks[0] ?? null
   const [message, setMessage] = useState('Click the grid to place hits, press Space to play.')
@@ -90,6 +92,9 @@ export function App() {
         <button className={`tab${view === 'sampler' ? ' active' : ''}`} onClick={() => setView('sampler')}>
           Sampler
         </button>
+        <button className={`tab${view === 'ai' ? ' active' : ''}`} onClick={() => setView('ai')} title="Optional AI helpers">
+          AI <span className={`ai-dot ${aiStatus}`} />
+        </button>
         <button
           className={`tab tab-right${libraryOpen ? ' active' : ''}`}
           onClick={() => setLibraryOpen(!libraryOpen)}
@@ -100,7 +105,11 @@ export function App() {
       </nav>
       <div className="workspace">
       {libraryOpen && <LibraryPanel onMessage={onMessage} onOpenSlicer={() => setView('sampler')} />}
-      {view === 'sampler' ? (
+      {view === 'ai' ? (
+        <main className="rack">
+          <AiView onMessage={onMessage} onOpenSlicer={() => setView('sampler')} />
+        </main>
+      ) : view === 'sampler' ? (
         <main className="rack">
           <SamplerView onMessage={onMessage} />
         </main>

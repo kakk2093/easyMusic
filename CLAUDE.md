@@ -27,6 +27,7 @@ breakbeat/DnB, trap). Standalone project, unrelated to the author's other work.
 
 ```sh
 npm run dev     # dev server, http://localhost:5173
+# AI service (optional): cd ai-service; .venv\Scripts\python -m easymusic_ai
 npm run check   # tsc -b && eslint . && vitest run — run before every commit
 npm test        # vitest only
 npm run build
@@ -75,14 +76,21 @@ src/
     projectActions.ts  # New / Open / Save / Export used by the UI
     library.ts      # sample library: folder scan (handle kept in IndexedDB), added files
     slicer.ts       # slicer state: source, markers, auto-detect, slices -> pads + pattern
+    ai.ts           # AI service connection, index / search / separate / generate -> library
   ui/               # React components + styles.css (dark DAW theme)
     MixerView.tsx   # mixer tab: strips, FX slots, returns; FxEditor.tsx edits one effect
     ArrangementView.tsx  # Song tab: timeline, clips, loop region; PatternBar.tsx chooses patterns
     LibraryPanel.tsx     # sample browser sidebar (drag source, LIBRARY_DRAG_TYPE)
     SamplerView.tsx, Waveform.tsx  # Sampler tab: slicer with markers, resample
     HelpersPanel.tsx     # helpers UI + draft bar; ghosts drawn in StepGrid / PianoRoll
+    AiView.tsx           # AI tab (connection, index folder, stems, loop generator)
+  ai/client.ts      # fetch client for the AI service (soft failures, job polling)
     Fader.tsx, faderScale.ts, meters.ts  # fader taper, rAF meter loop writing to the DOM
 docs/song-format.md # song.json format — update it whenever the format changes
+ai-service/         # step 7: optional local Python service (FastAPI), see its README
+  easymusic_ai/     # server.py (API), jobs.py (one worker), search.py (CLAP index),
+                    # backends/real.py (CLAP, Demucs, MusicGen; GpuSlot), backends/fake.py
+  tests/            # pytest on fake models: `.venv\Scripts\python -m pytest`
 ```
 
 ## Architecture rules
@@ -138,6 +146,13 @@ docs/song-format.md # song.json format — update it whenever the format changes
   the diff marks what it would remove. "Listen with draft" makes the transport play
   `store.previewPattern()`; the real song is untouched. Generators are pure and
   seeded: same settings + seed = same draft; "Another" = seed + 1.
+- AI service (step 7) is optional: the app must never require it. It binds to
+  127.0.0.1:8765, CORS allows only local app origins. One job at a time; `GpuSlot`
+  keeps a single model in the 4 GB VRAM (loading another unloads the previous).
+  Results go to the library ("AI stems", "AI loops"), never straight into the song.
+  `EASYMUSIC_AI_FAKE=1` runs numpy stand-ins (tests, UI checks without a GPU).
+  Torch is installed from the cu126 index; demucs with `--no-deps` (its torchaudio
+  pin is too old; audio I/O is done with soundfile).
 - Swing lives in the scheduler: odd steps get `swing * stepDuration` added to their
   time; the grid anchor is untouched. `transport.log[].time` includes swing.
 - Reverb IR is generated (seeded noise, exp decay) and normalized to unit energy
@@ -159,4 +174,4 @@ docs/song-format.md # song.json format — update it whenever the format changes
 4. Pattern arrangement on a timeline, WAV export — done.
 5. Slicer, resample, sample library — done.
 6. Helpers (genre drums, bass, chords, variations) — drafts beside the author's notes — done.
-7. Optional Python AI service: CLAP sample search, Demucs stem separation, loop generation.
+7. Optional Python AI service: CLAP sample search, Demucs stem separation, loop generation — done.

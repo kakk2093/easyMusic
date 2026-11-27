@@ -1,22 +1,10 @@
-import { useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { BUILTIN_DRUMS, BUILTIN_LABELS } from '../audio/drumSynth'
-import { engine, library, slicer } from '../state/app'
+import { ai, engine, library, slicer } from '../state/app'
+import { previewEntry } from './preview'
 import { LIBRARY_DRAG_TYPE } from '../state/library'
 
 const MAX_SHOWN = 400
-
-/** Decoded previews, most recent last (small cache so clicking around is instant). */
-const previewCache = new Map<string, AudioBuffer>()
-
-async function previewEntry(id: string): Promise<void> {
-  let buf = previewCache.get(id)
-  if (!buf) {
-    buf = await engine.decode(await (await library.getFile(id)).arrayBuffer())
-    previewCache.set(id, buf)
-    if (previewCache.size > 24) previewCache.delete(previewCache.keys().next().value!)
-  }
-  engine.previewBuffer(buf)
-}
 
 /** Payload carried when dragging from the library. */
 export type LibraryDrag = { kind: 'file'; id: string } | { kind: 'builtin'; name: string }
@@ -31,6 +19,24 @@ export function LibraryPanel({ onMessage, onOpenSlicer }: { onMessage: (m: strin
   const [playing, setPlaying] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const folders = typeof window.showDirectoryPicker === 'function'
+  const aiState = useSyncExternalStore(ai.subscribe, ai.getState)
+  const aiIndex = aiState.status === 'ready' ? aiState.health?.index : null
+  const [aiMode, setAiMode] = useState(false)
+  const [aiHits, setAiHits] = useState<{ query: string; hits: Awaited<ReturnType<typeof ai.search>> }>({ query: '', hits: [] })
+  const useAi = aiMode && !!aiIndex
+
+  // Search by description through the AI service (debounced).
+  useEffect(() => {
+    const q = query.trim()
+    if (!useAi || !q) return
+    const t = setTimeout(() => {
+      ai.search(q)
+        .then((hits) => setAiHits({ query: q, hits }))
+        .catch((e: unknown) => onMessage(`AI search: ${(e as Error).message}`))
+    }, 300)
+    return () => clearTimeout(t)
+  }, [useAi, query, onMessage])
+  const shownAiHits = aiHits.query === query.trim() ? aiHits.hits : []
 
   const matches = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -85,15 +91,56 @@ export function LibraryPanel({ onMessage, onOpenSlicer }: { onMessage: (m: strin
         </div>
       )}
       {state.message && <div className="lib-folder">{state.message}</div>}
-      <input
-        className="lib-search"
-        placeholder="Search: kick 909, break…"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+      <div className="lib-search-row">
+        <input
+          className="lib-search"
+          placeholder={useAi ? 'Describe the sound: dusty vinyl kick…' : 'Search: kick 909, break…'}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {aiIndex && (
+          <button
+            className={`chip${aiMode ? ' active' : ''}`}
+            onClick={() => setAiMode(!aiMode)}
+            title={`Search by how it sounds (AI, ${aiIndex.files} files indexed in ${aiIndex.folder})`}
+          >
+            AI
+          </button>
+        )}
+      </div>
       <div className="lib-list">
-        <div className="lib-group">Built-in drums</div>
-        {BUILTIN_DRUMS.filter((n) => !query || BUILTIN_LABELS[n].toLowerCase().includes(query.toLowerCase())).map((n) => (
+        {useAi && (
+          <>
+            <div className="lib-group">Sounds like “{query.trim() || '…'}”</div>
+            {shownAiHits.map((h) => (
+              <div
+                key={h.id}
+                className={`lib-item${playing === h.id ? ' playing' : ''}`}
+                draggable
+                onDragStart={(ev) => startDrag(ev, { kind: 'file', id: h.id })}
+                onClick={() => {
+                  setPlaying(h.id)
+                  previewEntry(h.id).catch((err) => onMessage(`Cannot play ${h.name}: ${(err as Error).message}`))
+                }}
+                onDoubleClick={() => {
+                  library
+                    .getFile(h.id)
+                    .then(async (f) => slicer.load(f.name, await f.arrayBuffer()))
+                    .then(onOpenSlicer)
+                    .catch(fail)
+                }}
+                title={`${h.folder ? `${h.folder}/` : ''}${h.name} · match ${Math.round(h.score * 100)}%`}
+              >
+                <span className="lib-icon">✦</span>
+                <span className="lib-name">{h.name}</span>
+                <span className="lib-path">{Math.round(h.score * 100)}%</span>
+              </div>
+            ))}
+            {!query.trim() && <div className="lib-more">Type what you want to hear: “punchy 909 kick”, “airy vocal chop”…</div>}
+          </>
+        )}
+        {!useAi && <div className="lib-group">Built-in drums</div>}
+        {!useAi && BUILTIN_DRUMS.filter((n) => !query || BUILTIN_LABELS[n].toLowerCase().includes(query.toLowerCase())).map((n) => (
           <div
             key={n}
             className="lib-item"
@@ -106,8 +153,8 @@ export function LibraryPanel({ onMessage, onOpenSlicer }: { onMessage: (m: strin
             <span className="lib-name">{BUILTIN_LABELS[n]}</span>
           </div>
         ))}
-        {matches.length > 0 && <div className="lib-group">Files</div>}
-        {matches.slice(0, MAX_SHOWN).map((e) => (
+        {!useAi && matches.length > 0 && <div className="lib-group">Files</div>}
+        {!useAi && matches.slice(0, MAX_SHOWN).map((e) => (
           <div
             key={e.id}
             className={`lib-item${playing === e.id ? ' playing' : ''}`}
