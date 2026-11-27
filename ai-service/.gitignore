@@ -2,3 +2,7 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+# Downloaded model weights, service data and the pip cache stay here, on this drive
+models/
+cache/
+.pip-cache/

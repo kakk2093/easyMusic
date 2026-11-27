@@ -153,6 +153,10 @@ ai-service/         # step 7: optional local Python service (FastAPI), see its R
   keeps a single model in the 4 GB VRAM (loading another unloads the previous).
   Results go to the library ("AI stems", "AI loops"), never straight into the song.
   `EASYMUSIC_AI_FAKE=1` runs numpy stand-ins (tests, UI checks without a GPU).
+  Nothing goes to the user profile on C: — model weights live in ai-service/models
+  (`use_local_model_dirs()` sets HF_HOME / TORCH_HOME before torch is imported),
+  service data in ai-service/cache, pip cache in ai-service/.pip-cache (.venv/pip.ini).
+  Keep it that way: the author wants the system drive clean.
   Torch is installed from the cu126 index; demucs with `--no-deps` (its torchaudio
   pin is too old; audio I/O is done with soundfile). Verified with torch 2.14 +
   transformers 5.24: `get_*_features` return output objects (handled in `_norm`);

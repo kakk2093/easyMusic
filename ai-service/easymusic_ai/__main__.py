@@ -1,9 +1,13 @@
 """Run the service:  python -m easymusic_ai  (add EASYMUSIC_AI_FAKE=1 for fake models)."""
 
-import uvicorn
+from .config import load, use_local_model_dirs
 
-from .config import load
-from .server import create_app
+# Before anything imports torch / transformers.
+use_local_model_dirs()
+
+import uvicorn  # noqa: E402
+
+from .server import create_app  # noqa: E402
 
 
 def main() -> None:

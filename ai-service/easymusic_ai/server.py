@@ -17,6 +17,7 @@ from .audio import make_loop, read_audio, resample, wav_bytes
 from .backends import Backends, load_backends
 from .config import Config
 from .config import load as load_config
+from .config import use_local_model_dirs
 from .jobs import JobContext, JobQueue
 from .search import Index, build_index
 
@@ -41,6 +42,7 @@ def _safe_name(name: str) -> str:
 
 def create_app(config: Config | None = None) -> FastAPI:
     cfg = config or load_config()
+    use_local_model_dirs()
     cfg.cache_dir.mkdir(parents=True, exist_ok=True)
     jobs = JobQueue(cfg.cache_dir / "jobs")
     state: dict[str, Any] = {"index": None, "indexing": None}

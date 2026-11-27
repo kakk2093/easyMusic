@@ -18,6 +18,8 @@
 ```powershell
 cd ai-service
 py -3.12 -m venv .venv
+# Кэш pip — в папке сервиса, а не на системном диске:
+Set-Content .venv\pip.ini "[global]`ncache-dir = $PWD\.pip-cache"
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 # PyTorch с CUDA (~2.5 ГБ):
 .venv\Scripts\python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
@@ -26,9 +28,24 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install --no-deps demucs==4.0.1
 ```
 
-Веса моделей скачиваются при первом использовании в кэш Hugging Face / torch
-(всего около 2.5 ГБ): CLAP ~0.6 ГБ, MusicGen small ~1.2 ГБ (на GPU в float16),
-Demucs ~0.1 ГБ.
+Веса моделей скачиваются при первом использовании (всего около 2.9 ГБ: CLAP
+~0.6 ГБ, MusicGen small ~2.2 ГБ, Demucs ~0.1 ГБ).
+
+## Всё лежит в папке сервиса
+
+Сервис ничего не складывает в профиль пользователя на системном диске:
+
+| Папка | Что | Размер |
+|-------|-----|--------|
+| `ai-service/.venv` | Python, PyTorch и библиотеки | ~4.4 ГБ |
+| `ai-service/models/huggingface` | веса CLAP и MusicGen (`HF_HOME`) | ~2.8 ГБ |
+| `ai-service/models/torch` | веса Demucs (`TORCH_HOME`) | ~0.1 ГБ |
+| `ai-service/cache` | индекс поиска, результаты заданий | мегабайты |
+| `ai-service/.pip-cache` | кэш установщика pip; можно удалять | после установки |
+
+Все эти папки в `.gitignore`. Если заданы свои `HF_HOME` / `TORCH_HOME`, сервис
+использует их. Перенести всё на другой диск — переместить папку проекта целиком
+(в `.venv\pip.ini` поправить путь к `.pip-cache`).
 
 ## Запуск
 
@@ -49,7 +66,7 @@ $env:EASYMUSIC_AI_FAKE = "1"; .venv\Scripts\python -m easymusic_ai
 
 Настройки через переменные окружения: `EASYMUSIC_AI_PORT`, `EASYMUSIC_AI_HOST`,
 `EASYMUSIC_AI_CACHE` (папка для результатов и индекса, по умолчанию
-`~/.easymusic-ai`), `EASYMUSIC_AI_ORIGINS` (дополнительные адреса страницы через
+`ai-service/cache`), `EASYMUSIC_AI_ORIGINS` (дополнительные адреса страницы через
 запятую), `EASYMUSIC_AI_FAKE=1`.
 
 ## Скорость на RTX 3050 Laptop (4 ГБ), замерено
@@ -75,7 +92,7 @@ float16. Без CUDA всё работает на процессоре, но м�
 Сервис один раз «слушает» первые 10 секунд каждого файла и запоминает их
 (повторная индексация обрабатывает только новые и изменённые файлы). Если в
 панели Library открыта та же папка, найденное — это ваши файлы библиотеки; иначе
-файлы отдаются сервисом. Индекс лежит в `~/.easymusic-ai/index-*.npz`.
+файлы отдаются сервисом. Индекс лежит в `ai-service/cache/index-*.npz`.
 
 ## API
 
