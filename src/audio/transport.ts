@@ -73,6 +73,7 @@ export class Transport {
     if (!this.isPlaying) return
     this.scheduler.stop()
     this.engine.stopAllSynths()
+    this.engine.mixer.resetDucks()
     cancelAnimationFrame(this.rafId)
     this.queue = []
     this.current = -1
@@ -92,10 +93,18 @@ export class Transport {
     this.scheduler.setLength(length)
   }
 
+  setSwing(fraction: number): void {
+    this.scheduler.setSwing(fraction)
+  }
+
   private onStep(step: number, time: number, absStep: number): void {
     const song = this.getSong()
     const pattern = song.patterns[0]
     if (pattern) {
+      // Sidechain: hits of the trigger pad duck the channels that ask for it
+      // (even when the trigger pad is muted: a silent "ghost kick" can pump).
+      const trigger = song.mixer.sidechainSource
+      if (trigger && (pattern.steps[trigger]?.[step] ?? 0) > 0) this.engine.mixer.duckAt(time)
       const anySolo = song.pads.some((p) => p.solo) || song.tracks.some((t) => t.solo)
       for (const pad of song.pads) {
         if (pad.mute || (anySolo && !pad.solo)) continue

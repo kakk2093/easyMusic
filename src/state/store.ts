@@ -1,7 +1,8 @@
+import { SWING_LIMITS, makeEffect, type Effect, type EffectType } from '../audio/mixTypes'
 import { presetCopy, type SynthParams } from '../audio/synthParams'
 import type { SongKey } from '../music/scale'
 import { createDefaultSong, emptySteps, makePad, makeTrack, newPadId, newTrackId } from '../song/defaults'
-import { LIMITS, type Note, type Pad, type Pattern, type Song, type SynthTrack } from '../song/types'
+import { LIMITS, type MixerState, type Note, type Pad, type Pattern, type Song, type SynthTrack } from '../song/types'
 
 export type SampleState = 'ok' | 'loading' | 'missing' | 'error' | 'empty'
 
@@ -14,7 +15,6 @@ export interface AppState {
   song: Song
   /** Load state of each pad's sample, keyed by pad id. */
   samples: Record<string, SampleStatus>
-  masterVolume: number
 }
 
 type Listener = () => void
@@ -28,7 +28,7 @@ export class Store {
   private readonly listeners = new Set<Listener>()
 
   constructor(song: Song = createDefaultSong()) {
-    this.state = { song, samples: {}, masterVolume: -3 }
+    this.state = { song, samples: {} }
   }
 
   getState = (): AppState => this.state
@@ -56,8 +56,69 @@ export class Store {
     this.setSong((s) => ({ ...s, bpm: v }))
   }
 
+  setSwing(swing: number): void {
+    const v = Math.round(Math.min(SWING_LIMITS.max, Math.max(SWING_LIMITS.min, swing)) * 10) / 10
+    this.setSong((s) => ({ ...s, swing: v }))
+  }
+
+  // ---------- mixer ----------
+
+  updateMixer(fn: (m: MixerState) => MixerState): void {
+    this.setSong((s) => ({ ...s, mixer: fn(s.mixer) }))
+  }
+
   setMasterVolume(db: number): void {
-    this.set({ ...this.state, masterVolume: db })
+    this.updateMixer((m) => ({ ...m, master: { ...m.master, volume: db } }))
+  }
+
+  /** Effects of a channel: 'drums', 'master' or a synth track id. */
+  getFx(target: string): Effect[] {
+    const s = this.state.song
+    if (target === 'drums') return s.mixer.drums.fx
+    if (target === 'master') return s.mixer.master.fx
+    return s.tracks.find((t) => t.id === target)?.fx ?? []
+  }
+
+  setFx(target: string, fx: Effect[]): void {
+    if (target === 'drums') this.updateMixer((m) => ({ ...m, drums: { ...m.drums, fx } }))
+    else if (target === 'master') this.updateMixer((m) => ({ ...m, master: { ...m.master, fx } }))
+    else this.updateTrack(target, { fx })
+  }
+
+  /** Append an effect to a channel, returns its id (max 8 per channel). */
+  addFx(target: string, type: EffectType): string | null {
+    const list = this.getFx(target)
+    if (list.length >= 8) return null
+    const used = new Set(list.map((f) => f.id))
+    let i = 1
+    while (used.has(`fx${i}`)) i++
+    const fx = makeEffect(type, `fx${i}`)
+    this.setFx(target, [...list, fx])
+    return fx.id
+  }
+
+  updateFx(target: string, id: string, patch: Partial<Effect>): void {
+    this.setFx(
+      target,
+      this.getFx(target).map((f) => (f.id === id ? ({ ...f, ...patch } as Effect) : f)),
+    )
+  }
+
+  removeFx(target: string, id: string): void {
+    this.setFx(
+      target,
+      this.getFx(target).filter((f) => f.id !== id),
+    )
+  }
+
+  /** Move an effect one slot earlier (-1) or later (+1) in the chain. */
+  moveFx(target: string, id: string, dir: -1 | 1): void {
+    const list = this.getFx(target).slice()
+    const i = list.findIndex((f) => f.id === id)
+    const j = i + dir
+    if (i < 0 || j < 0 || j >= list.length) return
+    ;[list[i], list[j]] = [list[j], list[i]]
+    this.setFx(target, list)
   }
 
   updatePad(id: string, patch: Partial<Omit<Pad, 'id'>>): void {
@@ -191,6 +252,7 @@ export class Store {
       song: {
         ...song,
         pads: song.pads.filter((p) => p.id !== id),
+        mixer: song.mixer.sidechainSource === id ? { ...song.mixer, sidechainSource: null } : song.mixer,
         patterns: song.patterns.map((pt) => {
           const steps = { ...pt.steps }
           delete steps[id]

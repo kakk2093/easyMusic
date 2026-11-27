@@ -3,6 +3,7 @@ import { store, transport } from '../state/app'
 import { currentProjectName, saveSong } from '../state/projectActions'
 import { LIMITS } from '../song/types'
 import { useAppState } from './hooks'
+import { MixerView } from './MixerView'
 import { PadStrip } from './PadStrip'
 import { PianoRoll } from './PianoRoll'
 import { StepGrid } from './StepGrid'
@@ -18,6 +19,7 @@ export function App() {
   const songKey = useAppState((s) => s.song.key)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [drumsOpen, setDrumsOpen] = useState(true)
+  const [view, setView] = useState<'pattern' | 'mixer'>('pattern')
   const selected = tracks.find((t) => t.id === selectedId) ?? tracks[0] ?? null
   const [message, setMessage] = useState('Click the grid to place hits, press Space to play.')
   const [projectName, setProjectName] = useState<string | null>(null)
@@ -68,6 +70,19 @@ export function App() {
   return (
     <div className="app">
       <TransportBar onMessage={onMessage} projectName={projectName} onProjectChange={onProjectChange} />
+      <nav className="tabs">
+        <button className={`tab${view === 'pattern' ? ' active' : ''}`} onClick={() => setView('pattern')}>
+          Pattern
+        </button>
+        <button className={`tab${view === 'mixer' ? ' active' : ''}`} onClick={() => setView('mixer')}>
+          Mixer
+        </button>
+      </nav>
+      {view === 'mixer' ? (
+        <main className="rack">
+          <MixerView />
+        </main>
+      ) : (
       <main className="rack">
         <div className="rack-title">
           <button className="collapse" onClick={() => setDrumsOpen(!drumsOpen)} title="Show / hide">
@@ -83,7 +98,7 @@ export function App() {
           <div className="pad-column">
             <div className="pad-header">
               <span>Pad</span>
-              <span className="pad-header-knobs">Vol · Pitch · Decay · Pan</span>
+              <span className="pad-header-knobs">Vol · Pitch · Decay · Pan · Sends</span>
             </div>
             {pads.map((pad, i) => (
               <PadStrip
@@ -130,6 +145,7 @@ export function App() {
           )}
         </div>
       </main>
+      )}
       <footer className="status">
         <span>{message}</span>
         <span className="help">

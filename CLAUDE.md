@@ -46,6 +46,9 @@ src/
     synthParams.ts  # synth parameter types, limits, built-in presets, sanitizer
     synth.ts        # SynthTrackNode: poly/mono subtractive synth from native nodes
     envelope.ts     # ADSR scheduling with exact release start (+ tests)
+    mixTypes.ts     # effect / send / sidechain / return data, limits, sanitizer, swing math
+    effects.ts      # insert effect units (EQ, filter, compressor, distortion) + FxChain
+    mixer.ts        # ChannelStrip, ReverbReturn, DelayReturn, Mixer (meters, ducking)
   music/
     scale.ts        # note names, scales, inScale / snapToScale, midiToFreq (+ tests)
   song/             # song model and files, no React
@@ -59,6 +62,8 @@ src/
     samples.ts      # decode/assign samples to pads, keeps original bytes for saving
     projectActions.ts  # New / Open / Save used by the UI
   ui/               # React components + styles.css (dark DAW theme)
+    MixerView.tsx   # mixer tab: strips, FX slots, returns; FxEditor.tsx edits one effect
+    Fader.tsx, faderScale.ts, meters.ts  # fader taper, rAF meter loop writing to the DOM
 docs/song-format.md # song.json format — update it whenever the format changes
 ```
 
@@ -73,7 +78,7 @@ docs/song-format.md # song.json format — update it whenever the format changes
 - A song is a folder: `song.json` (all text) + `samples/` + `presets/`.
   Sample paths in json are relative; `..` and absolute paths are rejected.
 - Bump `version` in `song/types.ts` for incompatible format changes and add a
-  migration in `parseSong`; update `docs/song-format.md`. Current: v2 (v1 still opens).
+  migration in `parseSong`; update `docs/song-format.md`. Current: v3 (v1 and v2 still open).
 - Synth voices are native Web Audio nodes, one fresh chain per note, scheduled
   ahead with known note-off time. Envelopes never use `cancelAndHoldAtTime`
   (no Firefox); the release start value is computed analytically in `envelope.ts`.
@@ -84,19 +89,31 @@ docs/song-format.md # song.json format — update it whenever the format changes
 - Piano roll: song-wide key (`song.key`); "Snap to key" and "Key only" are view
   helpers and never rewrite existing notes — the author decides.
 - Web Audio rule learned the hard way: call `source.start()` before `source.stop()`.
+- Mixer signal flow per channel: inserts -> sidechain duck gain -> fader -> pan
+  -> post-fader sends + master. Pads -> per-pad send gains (pre drum bus) + drum bus.
+  `state/app.ts#mixParamsFor` turns the song into `MixParams`; `engine.setMix` is
+  idempotent and runs on any mixer / track / pad change. FxChain rewires only when
+  the list of active effects changes; knob moves just update params.
+- Sidechain = scheduled gain envelope on the duck node at each trigger-pad hit
+  (sample-accurate, no audio-rate detector). Stop calls `mixer.resetDucks()`.
+- Swing lives in the scheduler: odd steps get `swing * stepDuration` added to their
+  time; the grid anchor is untouched. `transport.log[].time` includes swing.
+- Reverb IR is generated (seeded noise, exp decay) and normalized to unit energy
+  by hand (`disableNormalization: true`); rebuilt debounced when decay changes.
 
 ## Debugging in the browser (dev only)
 
 `window.__easyMusic` exposes `{ engine, store, samples, transport }`.
 `transport.log` holds the last scheduled steps (`absStep`, `time`, `scheduledAt`)
 — use it to check timing: every `time` must equal `t0 + absStep * stepDuration`
-and `scheduledAt < time`.
+(+ `swingFraction * stepDuration` on odd steps) and `scheduledAt < time`.
+`engine.mixer.meters()` gives peak dBFS per channel.
 
 ## Roadmap
 
 1. Transport + step grid + drum rack — done.
 2. Synth + piano roll snapped to a scale — done.
-3. Mixer, effects, sidechain, swing.
+3. Mixer, effects, sidechain, swing — done.
 4. Pattern arrangement on a timeline, WAV export.
 5. Slicer, resample, sample library.
 6. Helpers (genre drums, bass, chords, variations) — drafts beside the author's notes.

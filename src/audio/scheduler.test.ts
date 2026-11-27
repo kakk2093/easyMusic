@@ -104,4 +104,22 @@ describe('StepScheduler', () => {
     run(1)
     expect(events.length).toBe(n)
   })
+
+  it('swing delays only odd steps and leaves the grid in place', () => {
+    const { sched, events, run } = makeSim(11)
+    sched.setBpm(120)
+    sched.setSwing(1 / 3) // 66% MPC swing, triplet feel
+    sched.start(0.05)
+    run(30, 40)
+    sched.stop()
+
+    const dur = 60 / 120 / 4
+    const start = events[0].time
+    for (const e of events) {
+      const grid = start + e.abs * dur
+      const expected = e.step % 2 === 1 ? grid + dur / 3 : grid
+      expect(Math.abs(e.time - expected)).toBeLessThan(1e-9)
+      expect(e.scheduledAt).toBeLessThanOrEqual(e.time)
+    }
+  })
 })

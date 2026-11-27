@@ -1,3 +1,4 @@
+import type { DelayParams, Effect, ReverbParams, Sends, Sidechain } from '../audio/mixTypes'
 import type { SynthParams } from '../audio/synthParams'
 import type { SongKey } from '../music/scale'
 
@@ -28,6 +29,8 @@ export interface Pad {
   pan: number
   mute: boolean
   solo: boolean
+  /** Sends to the reverb / delay returns (taken before the drum bus). */
+  sends: Sends
 }
 
 /** A note of a synth track. Positions and lengths are in steps (sixteenth notes). */
@@ -45,11 +48,26 @@ export interface SynthTrack {
   id: string
   name: string
   synth: SynthParams
-  /** dB, -60 .. +6 */
+  /** Channel fader, dB, -60 .. +6 */
   volume: number
   pan: number
   mute: boolean
   solo: boolean
+  /** Insert effects of the channel, in order. */
+  fx: Effect[]
+  sends: Sends
+  sidechain: Sidechain
+}
+
+/** Mixer settings that do not belong to a single pad or track. */
+export interface MixerState {
+  /** Bus that all drum pads feed. */
+  drums: { volume: number; pan: number; mute: boolean; fx: Effect[]; sidechain: Sidechain }
+  master: { volume: number; fx: Effect[] }
+  reverb: ReverbParams & { mute: boolean }
+  delay: DelayParams & { mute: boolean }
+  /** Pad whose hits trigger sidechain ducking (usually the kick), or null. */
+  sidechainSource: string | null
 }
 
 export interface Pattern {
@@ -64,16 +82,19 @@ export interface Pattern {
 }
 
 export const SONG_FORMAT = 'easymusic-song'
-export const SONG_VERSION = 2
+export const SONG_VERSION = 3
 
 export interface Song {
   format: typeof SONG_FORMAT
   version: typeof SONG_VERSION
   bpm: number
+  /** MPC-style swing, 50 (straight) .. 75. */
+  swing: number
   /** Key of the song; the piano roll highlights and snaps to it. */
   key: SongKey
   pads: Pad[]
   tracks: SynthTrack[]
+  mixer: MixerState
   patterns: Pattern[]
 }
 

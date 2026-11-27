@@ -72,7 +72,7 @@ describe('song.json', () => {
         patterns: [{ length: 16, steps: { kick: [1] } }],
       }),
     )
-    expect(song.version).toBe(2)
+    expect(song.version).toBe(3)
     expect(song.key).toEqual({ root: 'A', scale: 'minor' })
     expect(song.tracks).toEqual([])
     expect(song.patterns[0].notes).toEqual({})
@@ -110,5 +110,46 @@ describe('song.json', () => {
     expect(() =>
       parseSong('{"format":"easymusic-song","version":2,"pads":[{"id":"a"}],"tracks":[{"id":"a"}]}'),
     ).toThrow(/Duplicate/)
+  })
+
+  it('opens version 2 files with a neutral mixer and the kick as sidechain trigger', () => {
+    const song = parseSong(
+      JSON.stringify({
+        format: 'easymusic-song',
+        version: 2,
+        bpm: 128,
+        pads: [{ id: 'kick', sample: { builtin: 'kick' } }],
+        tracks: [{ id: 'bass', synth: {} }],
+        patterns: [{ length: 16 }],
+      }),
+    )
+    expect(song.version).toBe(3)
+    expect(song.swing).toBe(50)
+    expect(song.mixer.sidechainSource).toBe('kick')
+    expect(song.mixer.master.volume).toBe(-3)
+    expect(song.pads[0].sends).toEqual({ reverb: 0, delay: 0 })
+    expect(song.tracks[0]).toMatchObject({ fx: [], sends: { reverb: 0, delay: 0 }, sidechain: { amount: 0 } })
+  })
+
+  it('round-trips mixer, effects, sends and swing', () => {
+    const song = createDefaultSong()
+    song.swing = 62
+    song.tracks[0].fx = [
+      { id: 'fx1', type: 'eq', on: true, low: 3, mid: -2, midFreq: 800, high: 1.5 },
+      { id: 'fx2', type: 'distortion', on: false, drive: 0.7, tone: 4000, mix: 0.4 },
+    ]
+    song.mixer.master.fx = [{ id: 'fx1', type: 'compressor', on: true, threshold: -12, ratio: 3, attack: 0.02, release: 0.2, makeup: 2 }]
+    song.mixer.delay.pingPong = false
+    const json = songToJson(song)
+    expect(parseSong(json)).toEqual(song)
+    // Effects are written one per line.
+    expect(json).toContain('{ "id": "fx1", "type": "eq", "on": true, "low": 3, "mid": -2, "midFreq": 800, "high": 1.5 }')
+  })
+
+  it('drops a sidechain trigger that is not a pad', () => {
+    const song = parseSong(
+      '{"format":"easymusic-song","version":3,"pads":[{"id":"a"}],"mixer":{"sidechainSource":"ghost"}}',
+    )
+    expect(song.mixer.sidechainSource).toBeNull()
   })
 })

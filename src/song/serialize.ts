@@ -1,4 +1,13 @@
-import { sanitizeSynthParams, type SynthParams } from '../audio/synthParams'
+import {
+  SWING_LIMITS,
+  sanitizeDelay,
+  sanitizeEffects,
+  sanitizeReverb,
+  sanitizeSends,
+  sanitizeSidechain,
+} from '../audio/mixTypes'
+import { sanitizeSynthParams } from '../audio/synthParams'
+import { defaultMixer } from './defaults'
 import { isNoteName, isScaleName, type SongKey } from '../music/scale'
 import {
   LIMITS,
@@ -8,6 +17,7 @@ import {
   type Pad,
   type Pattern,
   type SampleRef,
+  type MixerState,
   type Song,
   type SynthTrack,
 } from './types'
@@ -19,7 +29,7 @@ const round = (v: number, digits: number) => {
 }
 
 /** Small object with only primitive values, as pretty-printed by JSON.stringify. */
-const FLAT_OBJECT = /\{\n((?:[ \t]*"[^"\\\n]*": (?:"[^"\\\n]*"|-?[\d.eE+-]+|true|false|null),?\n){1,6})[ \t]*\}/g
+const FLAT_OBJECT = /\{\n((?:[ \t]*"[^"\\\n]*": (?:"[^"\\\n]*"|-?[\d.eE+-]+|true|false|null),?\n){1,8})[ \t]*\}/g
 
 /**
  * Serialize a song to pretty, diff-friendly JSON: one line per step row,
@@ -85,6 +95,7 @@ function parsePad(v: unknown, index: number): Pad {
     pan: num(o.pan, 0, LIMITS.pan.min, LIMITS.pan.max),
     mute: o.mute === true,
     solo: o.solo === true,
+    sends: sanitizeSends(o.sends),
   }
 }
 
@@ -101,6 +112,9 @@ function parseTrack(v: unknown, index: number): SynthTrack {
     pan: num(o.pan, 0, LIMITS.pan.min, LIMITS.pan.max),
     mute: o.mute === true,
     solo: o.solo === true,
+    fx: sanitizeEffects(o.fx),
+    sends: sanitizeSends(o.sends),
+    sidechain: sanitizeSidechain(o.sidechain),
   }
 }
 
@@ -148,6 +162,32 @@ function parsePattern(v: unknown, index: number, padIds: string[], trackIds: str
   }
 }
 
+/** Mixer section; files older than v3 get a neutral mixer with the kick as sidechain trigger. */
+function parseMixer(v: unknown, padIds: string[]): MixerState {
+  const fallbackSource = padIds.includes('kick') ? 'kick' : null
+  if (!v || typeof v !== 'object') return defaultMixer(fallbackSource)
+  const o = v as Record<string, unknown>
+  const d = defaultMixer(fallbackSource)
+  const sub = (x: unknown) => (x && typeof x === 'object' ? (x as Record<string, unknown>) : {})
+  const drums = sub(o.drums)
+  const master = sub(o.master)
+  const vol = (x: unknown, fallback: number) => num(x, fallback, LIMITS.volume.min, LIMITS.volume.max)
+  const source = o.sidechainSource
+  return {
+    drums: {
+      volume: vol(drums.volume, d.drums.volume),
+      pan: num(drums.pan, 0, LIMITS.pan.min, LIMITS.pan.max),
+      mute: drums.mute === true,
+      fx: sanitizeEffects(drums.fx),
+      sidechain: sanitizeSidechain(drums.sidechain),
+    },
+    master: { volume: vol(master.volume, d.master.volume), fx: sanitizeEffects(master.fx) },
+    reverb: { ...sanitizeReverb(o.reverb, LIMITS.volume), mute: sub(o.reverb).mute === true },
+    delay: { ...sanitizeDelay(o.delay, LIMITS.volume), mute: sub(o.delay).mute === true },
+    sidechainSource: typeof source === 'string' && padIds.includes(source) ? source : null,
+  }
+}
+
 function parseKey(v: unknown): SongKey {
   const o = v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
   return {
@@ -158,7 +198,7 @@ function parseKey(v: unknown): SongKey {
 
 /**
  * Parse and validate song.json text. Throws SongParseError with a readable message.
- * Reads every version up to SONG_VERSION (v1 had no key, tracks or notes).
+ * Reads every version up to SONG_VERSION (v1 had no key, tracks or notes; v2 no mixer or swing).
  */
 export function parseSong(text: string): Song {
   let data: unknown
@@ -188,21 +228,24 @@ export function parseSong(text: string): Song {
     format: SONG_FORMAT,
     version: SONG_VERSION,
     bpm: num(o.bpm, 120, LIMITS.bpm.min, LIMITS.bpm.max),
+    swing: num(o.swing, 50, SWING_LIMITS.min, SWING_LIMITS.max),
     key: parseKey(o.key),
     pads,
     tracks,
+    mixer: parseMixer(o.mixer, padIds),
     patterns: rawPatterns.map((p, i) => parsePattern(p, i, padIds, trackIds)),
   }
 }
 
-/** Round every number in the synth params to 3 decimals (keeps the file short). */
-function roundSynth(p: SynthParams): SynthParams {
+/** Deep copy with every number rounded to 3 decimals (keeps the file short). */
+function roundDeep<T>(value: T): T {
   const walk = (v: unknown): unknown => {
     if (typeof v === 'number') return round(v, 3)
+    if (Array.isArray(v)) return v.map(walk)
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
     return v
   }
-  return walk(p) as SynthParams
+  return walk(value) as T
 }
 
 const byTimeThenPitch = (a: Note, b: Note) => a.start - b.start || a.pitch - b.pitch
@@ -213,6 +256,7 @@ export function normalizeSong(song: Song): Song {
     format: SONG_FORMAT,
     version: SONG_VERSION,
     bpm: round(song.bpm, 2),
+    swing: round(song.swing, 1),
     key: { root: song.key.root, scale: song.key.scale },
     pads: song.pads.map((p) => ({
       id: p.id,
@@ -224,6 +268,7 @@ export function normalizeSong(song: Song): Song {
       pan: round(p.pan, 2),
       mute: p.mute,
       solo: p.solo,
+      sends: roundDeep(p.sends),
     })),
     tracks: song.tracks.map((t) => ({
       id: t.id,
@@ -232,8 +277,18 @@ export function normalizeSong(song: Song): Song {
       pan: round(t.pan, 2),
       mute: t.mute,
       solo: t.solo,
-      synth: roundSynth(t.synth),
+      sends: roundDeep(t.sends),
+      sidechain: roundDeep(t.sidechain),
+      fx: roundDeep(t.fx),
+      synth: roundDeep(t.synth),
     })),
+    mixer: roundDeep({
+      drums: song.mixer.drums,
+      master: song.mixer.master,
+      reverb: song.mixer.reverb,
+      delay: song.mixer.delay,
+      sidechainSource: song.mixer.sidechainSource,
+    }),
     patterns: song.patterns.map((pt) => ({
       id: pt.id,
       name: pt.name,

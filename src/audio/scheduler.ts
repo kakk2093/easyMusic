@@ -57,6 +57,8 @@ export class StepScheduler {
 
   private bpm = 120
   private length = 16
+  /** Delay of every second step, as a fraction of a step (0 = straight). */
+  private swing = 0
   private running = false
   private anchorTime = 0
   private anchorStep = 0
@@ -128,6 +130,19 @@ export class StepScheduler {
     this.bpm = bpm
   }
 
+  /**
+   * Swing: every odd step (the second sixteenth of each eighth) is played
+   * `fraction` of a step late. The grid itself is untouched, so changing swing
+   * never shifts the even steps or accumulates drift.
+   */
+  setSwing(fraction: number): void {
+    if (Number.isFinite(fraction)) this.swing = Math.min(0.75, Math.max(0, fraction))
+  }
+
+  get swingFraction(): number {
+    return this.swing
+  }
+
   setLength(length: number): void {
     if (Number.isInteger(length) && length > 0) this.length = length
   }
@@ -141,7 +156,9 @@ export class StepScheduler {
       const time = this.timeOfStep(this.nextStep)
       if (time >= horizon) break
       if (time >= now - this.maxLateness) {
-        this.onStep(this.nextStep % this.length, time, this.nextStep)
+        const step = this.nextStep % this.length
+        const offset = step % 2 === 1 ? this.swing * this.stepDuration : 0
+        this.onStep(step, time + offset, this.nextStep)
       } else {
         this.dropped++
       }

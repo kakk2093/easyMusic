@@ -23,4 +23,26 @@ describe('Store', () => {
     expect(store.getState().song.tracks.some((t) => t.id === id)).toBe(false)
     expect(id in store.getState().song.patterns[0].notes).toBe(false)
   })
+
+  it('adds, reorders, bypasses and removes insert effects', () => {
+    const store = new Store()
+    const a = store.addFx('bass', 'eq')!
+    const b = store.addFx('bass', 'compressor')!
+    expect(store.getFx('bass').map((f) => f.id)).toEqual([a, b])
+    store.moveFx('bass', b, -1)
+    expect(store.getFx('bass').map((f) => f.id)).toEqual([b, a])
+    store.updateFx('bass', a, { on: false })
+    expect(store.getFx('bass').find((f) => f.id === a)?.on).toBe(false)
+    store.removeFx('bass', b)
+    expect(store.getFx('bass').map((f) => f.id)).toEqual([a])
+    store.addFx('master', 'filter')
+    expect(store.getState().song.mixer.master.fx).toHaveLength(1)
+  })
+
+  it('clears the sidechain trigger when its pad is removed', () => {
+    const store = new Store()
+    expect(store.getState().song.mixer.sidechainSource).toBe('kick')
+    store.removePad('kick')
+    expect(store.getState().song.mixer.sidechainSource).toBeNull()
+  })
 })

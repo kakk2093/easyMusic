@@ -1,13 +1,45 @@
 import { BUILTIN_DRUMS, BUILTIN_LABELS } from '../audio/drumSynth'
+import { DEFAULT_DELAY, DEFAULT_REVERB, NO_SENDS, NO_SIDECHAIN } from '../audio/mixTypes'
 import { presetCopy } from '../audio/synthParams'
-import { SONG_FORMAT, SONG_VERSION, type Note, type Pad, type SampleRef, type Song, type SynthTrack } from './types'
+import {
+  SONG_FORMAT,
+  SONG_VERSION,
+  type MixerState,
+  type Note,
+  type Pad,
+  type SampleRef,
+  type Song,
+  type SynthTrack,
+} from './types'
 
 export function makePad(id: string, name: string, sample: SampleRef): Pad {
-  return { id, name, sample, volume: -3, pitch: 0, decay: 4, pan: 0, mute: false, solo: false }
+  return { id, name, sample, volume: -3, pitch: 0, decay: 4, pan: 0, mute: false, solo: false, sends: { ...NO_SENDS } }
 }
 
 export function makeTrack(id: string, name: string, presetName: string): SynthTrack {
-  return { id, name, synth: presetCopy(presetName), volume: -6, pan: 0, mute: false, solo: false }
+  return {
+    id,
+    name,
+    synth: presetCopy(presetName),
+    volume: -6,
+    pan: 0,
+    mute: false,
+    solo: false,
+    fx: [],
+    sends: { ...NO_SENDS },
+    sidechain: { ...NO_SIDECHAIN },
+  }
+}
+
+/** Mixer of a new or old (pre-v3) song: everything neutral, kick as sidechain trigger if present. */
+export function defaultMixer(sidechainSource: string | null): MixerState {
+  return {
+    drums: { volume: 0, pan: 0, mute: false, fx: [], sidechain: { ...NO_SIDECHAIN } },
+    master: { volume: -3, fx: [] },
+    reverb: { ...DEFAULT_REVERB, mute: false },
+    delay: { ...DEFAULT_DELAY, mute: false },
+    sidechainSource,
+  }
 }
 
 export function emptySteps(length: number): number[] {
@@ -34,7 +66,15 @@ export function createDefaultSong(): Song {
   const steps: Record<string, number[]> = {}
   for (const pad of pads) steps[pad.id] = groove[pad.id] ? parseRow(groove[pad.id]) : emptySteps(16)
 
+  // A little room on the clap and open hat.
+  for (const pad of pads) {
+    if (pad.id === 'clap') pad.sends = { reverb: 0.5, delay: 0.25 }
+    if (pad.id === 'openhat') pad.sends.delay = 0.3
+  }
+
   const bass = makeTrack('bass', 'Bass', 'House Bass')
+  // The classic house pump: the kick ducks the bass.
+  bass.sidechain = { amount: 0.6, release: 0.18 }
   // A1, A1, A1, C2 on the offbeats.
   const bassNotes: Note[] = [2, 6, 10, 14].map((start, i) => ({
     start,
@@ -47,9 +87,11 @@ export function createDefaultSong(): Song {
     format: SONG_FORMAT,
     version: SONG_VERSION,
     bpm: 124,
+    swing: 50,
     key: { root: 'A', scale: 'minor' },
     pads,
     tracks: [bass],
+    mixer: defaultMixer('kick'),
     patterns: [{ id: 'main', name: 'Pattern 1', length: 16, steps, notes: { [bass.id]: bassNotes } }],
   }
 }

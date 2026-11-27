@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { store, transport } from '../state/app'
+import { SWING_LIMITS } from '../audio/mixTypes'
 import { LIMITS } from '../song/types'
 import { supportsProjectFolders } from '../song/project'
 import { newSong, openSongFiles, openSongFolder, saveSong } from '../state/projectActions'
@@ -76,7 +77,8 @@ function Position() {
 
 export function TransportBar({ onMessage, projectName, onProjectChange }: TransportBarProps) {
   const playing = useIsPlaying()
-  const master = useAppState((s) => s.masterVolume)
+  const master = useAppState((s) => s.song.mixer.master.volume)
+  const swing = useAppState((s) => s.song.swing)
   const length = useAppState((s) => s.song.patterns[0]?.length ?? 16)
   const openInput = useRef<HTMLInputElement>(null)
   const folders = supportsProjectFolders()
@@ -121,6 +123,16 @@ export function TransportBar({ onMessage, projectName, onProjectChange }: Transp
         </div>
       </div>
       <div className="transport-group">
+        <Knob
+          label="Swing"
+          title="Swing: every second sixteenth comes later (50% = straight, 66% = triplet feel)"
+          value={swing}
+          min={SWING_LIMITS.min}
+          max={SWING_LIMITS.max}
+          defaultValue={50}
+          format={(v) => `${v.toFixed(0)}%`}
+          onChange={(v) => store.setSwing(v)}
+        />
         <Knob
           label="Master"
           value={master}

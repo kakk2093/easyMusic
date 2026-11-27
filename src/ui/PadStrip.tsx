@@ -15,6 +15,7 @@ interface PadStripProps {
 const fmtDb = (v: number) => (v <= LIMITS.volume.min ? '-∞ dB' : `${v.toFixed(1)} dB`)
 const fmtSemi = (v: number) => `${v > 0 ? '+' : ''}${v} st`
 const fmtDecay = (v: number) => (v >= LIMITS.decay.max ? 'full' : v < 1 ? `${Math.round(v * 1000)} ms` : `${v.toFixed(2)} s`)
+const fmtPct = (v: number) => `${Math.round(v * 100)}%`
 const fmtPan = (v: number) => (Math.abs(v) < 0.005 ? 'C' : v < 0 ? `L${Math.round(-v * 100)}` : `R${Math.round(v * 100)}`)
 
 function isAudioFile(f: File): boolean {
@@ -182,6 +183,26 @@ export const PadStrip = memo(function PadStrip({ pad, index, status, anySolo, on
         bipolar
         format={fmtPan}
         onChange={(v) => store.updatePad(pad.id, { pan: v })}
+      />
+      <Knob
+        label="Rev"
+        title="Reverb send"
+        value={pad.sends.reverb}
+        min={0}
+        max={1}
+        defaultValue={0}
+        format={fmtPct}
+        onChange={(v) => store.updatePad(pad.id, { sends: { ...pad.sends, reverb: v } })}
+      />
+      <Knob
+        label="Dly"
+        title="Delay send"
+        value={pad.sends.delay}
+        min={0}
+        max={1}
+        defaultValue={0}
+        format={fmtPct}
+        onChange={(v) => store.updatePad(pad.id, { sends: { ...pad.sends, delay: v } })}
       />
       <button
         className="icon-btn remove"

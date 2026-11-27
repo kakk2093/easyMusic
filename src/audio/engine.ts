@@ -1,4 +1,5 @@
 import { renderBuiltinDrum, type BuiltinDrum } from './drumSynth'
+import { Mixer, type MixParams } from './mixer'
 import { SynthTrackNode } from './synth'
 import type { SynthParams } from './synthParams'
 
@@ -18,12 +19,12 @@ export interface VoiceParams {
 export const dbToGain = (db: number) => (db <= -60 ? 0 : 10 ** (db / 20))
 
 /**
- * Owns the AudioContext, the master bus and the decoded buffers of every pad.
+ * Owns the AudioContext, the mixer and the decoded buffers of every pad.
  * Knows nothing about React or the song structure.
  */
 export class AudioEngine {
   readonly ctx: AudioContext
-  readonly master: GainNode
+  readonly mixer: Mixer
   private readonly limiter: DynamicsCompressorNode
   private readonly buffers = new Map<string, AudioBuffer>()
   private readonly builtinCache = new Map<BuiltinDrum, AudioBuffer>()
@@ -31,8 +32,6 @@ export class AudioEngine {
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'interactive' })
-    this.master = this.ctx.createGain()
-    this.master.gain.value = dbToGain(-3)
     // Gentle safety limiter so stacked hits do not clip hard.
     this.limiter = this.ctx.createDynamicsCompressor()
     this.limiter.threshold.value = -3
@@ -40,7 +39,8 @@ export class AudioEngine {
     this.limiter.ratio.value = 20
     this.limiter.attack.value = 0.002
     this.limiter.release.value = 0.1
-    this.master.connect(this.limiter).connect(this.ctx.destination)
+    this.limiter.connect(this.ctx.destination)
+    this.mixer = new Mixer(this.ctx, this.limiter)
   }
 
   /** Browsers start the context suspended until a user gesture. */
@@ -57,8 +57,9 @@ export class AudioEngine {
     return (this.ctx.outputLatency || 0) + (this.ctx.baseLatency || 0)
   }
 
-  setMasterVolume(db: number): void {
-    this.master.gain.setTargetAtTime(dbToGain(db), this.ctx.currentTime, 0.01)
+  /** Apply all mixer settings (idempotent, cheap to call on every change). */
+  setMix(params: MixParams): void {
+    this.mixer.set(params)
   }
 
   builtinBuffer(name: BuiltinDrum): AudioBuffer {
@@ -108,7 +109,7 @@ export class AudioEngine {
     const panner = ctx.createStereoPanner()
     panner.pan.value = params.pan
 
-    src.connect(amp).connect(panner).connect(this.master)
+    src.connect(amp).connect(panner).connect(this.mixer.padInput(params.id))
     src.onended = () => {
       src.disconnect()
       amp.disconnect()
@@ -134,15 +135,10 @@ export class AudioEngine {
   private synth(trackId: string): SynthTrackNode {
     let node = this.synths.get(trackId)
     if (!node) {
-      node = new SynthTrackNode(this.ctx, this.master)
+      node = new SynthTrackNode(this.ctx, this.mixer.trackInput(trackId))
       this.synths.set(trackId, node)
     }
     return node
-  }
-
-  /** Set a synth track's bus level. `audible` = false silences it at once (mute / solo). */
-  setSynthMix(trackId: string, volumeDb: number, pan: number, audible: boolean): void {
-    this.synth(trackId).setMix(audible ? dbToGain(volumeDb) : 0, pan)
   }
 
   removeSynth(trackId: string): void {

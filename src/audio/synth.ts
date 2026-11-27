@@ -16,7 +16,7 @@ interface Voice {
 
 /**
  * One synth track: a polyphonic (or mono with glide) subtractive synth built
- * from native Web Audio nodes, feeding its own gain + pan bus.
+ * from native Web Audio nodes, feeding the track's mixer channel.
  *
  * Every note is a fresh node chain scheduled ahead with exact on/off times.
  * Per voice: osc1 + osc2 + sub -> filter (with envelope) -> amp (ADSR).
@@ -24,7 +24,6 @@ interface Voice {
 export class SynthTrackNode {
   private readonly ctx: BaseAudioContext
   readonly bus: GainNode
-  private readonly panner: StereoPannerNode
   private readonly voices = new Set<Voice>()
   /** Last scheduled note (mono mode). */
   private last: { pitch: number; end: number; voice: Voice } | null = null
@@ -32,14 +31,7 @@ export class SynthTrackNode {
   constructor(ctx: BaseAudioContext, destination: AudioNode) {
     this.ctx = ctx
     this.bus = ctx.createGain()
-    this.panner = ctx.createStereoPanner()
-    this.bus.connect(this.panner).connect(destination)
-  }
-
-  setMix(gain: number, pan: number): void {
-    const now = this.ctx.currentTime
-    this.bus.gain.setTargetAtTime(gain, now, 0.01)
-    this.panner.pan.setTargetAtTime(pan, now, 0.01)
+    this.bus.connect(destination)
   }
 
   /**
@@ -147,6 +139,6 @@ export class SynthTrackNode {
 
   dispose(): void {
     this.stopAll()
-    this.panner.disconnect()
+    this.bus.disconnect()
   }
 }
