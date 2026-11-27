@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react'
 import { store, transport } from '../state/app'
 import { SWING_LIMITS } from '../audio/mixTypes'
+import { positionLabel } from '../song/arrangement'
 import { LIMITS } from '../song/types'
+import { exportWav } from '../state/projectActions'
 import { supportsProjectFolders } from '../song/project'
 import { newSong, openSongFiles, openSongFolder, saveSong } from '../state/projectActions'
-import { useAppState, useIsPlaying, usePlayhead } from './hooks'
+import { useAppState, useIsPlaying, usePlayhead, useSongPlayhead } from './hooks'
 import { Knob } from './Knob'
 
 interface TransportBarProps {
@@ -67,10 +69,24 @@ function BpmField() {
 
 function Position() {
   const step = usePlayhead()
-  const s = Math.max(step, 0)
+  const songStep = useSongPlayhead()
+  const mode = useAppState((s) => s.playMode)
   return (
-    <div className="position" title="Bar . beat . step">
-      {`${Math.floor(s / 16) + 1}.${Math.floor((s % 16) / 4) + 1}.${(s % 4) + 1}`}
+    <div className="position" title={mode === 'song' ? 'Song position: bar . beat . step' : 'Pattern position: bar . beat . step'}>
+      {positionLabel(mode === 'song' ? songStep : step)}
+    </div>
+  )
+}
+
+function ModeSwitch() {
+  const mode = useAppState((s) => s.playMode)
+  return (
+    <div className="seg" title="Pattern: loop the pattern being edited · Song: play the timeline">
+      {(['pattern', 'song'] as const).map((m) => (
+        <button key={m} className={`seg-btn${mode === m ? ' active' : ''}`} onClick={() => store.setPlayMode(m)}>
+          {m === 'pattern' ? 'Pattern' : 'Song'}
+        </button>
+      ))}
     </div>
   )
 }
@@ -79,7 +95,9 @@ export function TransportBar({ onMessage, projectName, onProjectChange }: Transp
   const playing = useIsPlaying()
   const master = useAppState((s) => s.song.mixer.master.volume)
   const swing = useAppState((s) => s.song.swing)
-  const length = useAppState((s) => s.song.patterns[0]?.length ?? 16)
+  const length = useAppState(
+    (s) => (s.song.patterns.find((p) => p.id === s.currentPatternId) ?? s.song.patterns[0]).length,
+  )
   const openInput = useRef<HTMLInputElement>(null)
   const folders = supportsProjectFolders()
 
@@ -108,6 +126,7 @@ export function TransportBar({ onMessage, projectName, onProjectChange }: Transp
         >
           {playing ? '■' : '▶'}
         </button>
+        <ModeSwitch />
         <BpmField />
         <Position />
         <div className="seg" title="Pattern length (growing repeats the pattern, shrinking cuts the end)">
@@ -196,6 +215,16 @@ export function TransportBar({ onMessage, projectName, onProjectChange }: Transp
             Save as…
           </button>
         )}
+        <button
+          className="btn"
+          title="Render the song (or its loop region) to a 24-bit WAV file"
+          onClick={() => {
+            onMessage('Rendering WAV…')
+            run(exportWav)
+          }}
+        >
+          Export WAV
+        </button>
       </div>
     </header>
   )

@@ -72,7 +72,7 @@ describe('song.json', () => {
         patterns: [{ length: 16, steps: { kick: [1] } }],
       }),
     )
-    expect(song.version).toBe(3)
+    expect(song.version).toBe(4)
     expect(song.key).toEqual({ root: 'A', scale: 'minor' })
     expect(song.tracks).toEqual([])
     expect(song.patterns[0].notes).toEqual({})
@@ -123,7 +123,7 @@ describe('song.json', () => {
         patterns: [{ length: 16 }],
       }),
     )
-    expect(song.version).toBe(3)
+    expect(song.version).toBe(4)
     expect(song.swing).toBe(50)
     expect(song.mixer.sidechainSource).toBe('kick')
     expect(song.mixer.master.volume).toBe(-3)
@@ -151,5 +151,34 @@ describe('song.json', () => {
       '{"format":"easymusic-song","version":3,"pads":[{"id":"a"}],"mixer":{"sidechainSource":"ghost"}}',
     )
     expect(song.mixer.sidechainSource).toBeNull()
+  })
+
+  it('gives pre-v4 songs a timeline with the first pattern over four bars', () => {
+    const song = parseSong('{"format":"easymusic-song","version":3,"pads":[{"id":"kick"}],"patterns":[{"id":"p","length":16}]}')
+    expect(song.arrangement).toEqual({ clips: [{ id: 'clip1', pattern: 'p', lane: 0, start: 0, length: 64 }], loop: null })
+  })
+
+  it('keeps valid clips and drops clips of unknown patterns', () => {
+    const song = parseSong(
+      JSON.stringify({
+        format: 'easymusic-song',
+        version: 4,
+        pads: [],
+        patterns: [{ id: 'a', length: 16 }],
+        arrangement: {
+          clips: [
+            { id: 'x', pattern: 'a', lane: 99, start: 32 },
+            { id: 'y', pattern: 'ghost', lane: 0, start: 0, length: 16 },
+            { id: 'x', pattern: 'a', lane: 0, start: -5, length: 0 },
+          ],
+          loop: { start: 32, end: 16 },
+        },
+      }),
+    )
+    expect(song.arrangement.clips).toEqual([
+      { id: 'x', pattern: 'a', lane: 7, start: 32, length: 16 },
+      { id: 'x_', pattern: 'a', lane: 0, start: 0, length: 1 },
+    ])
+    expect(song.arrangement.loop).toBeNull()
   })
 })

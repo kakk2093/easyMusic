@@ -1,8 +1,8 @@
 import { AudioEngine } from '../audio/engine'
 import { Transport } from '../audio/transport'
-import type { MixParams } from '../audio/mixer'
 import { swingOffset } from '../audio/mixTypes'
 import type { Song } from '../song/types'
+import { mixParamsFor } from '../song/mixParams'
 import { Store } from './store'
 import { SampleLibrary } from './samples'
 
@@ -13,45 +13,28 @@ import { SampleLibrary } from './samples'
 export const engine = new AudioEngine()
 export const store = new Store()
 export const samples = new SampleLibrary(engine, store)
-export const transport = new Transport(engine, () => store.getState().song)
-
-/** Translate the song into mixer settings for the audio engine. */
-export function mixParamsFor(song: Song): MixParams {
-  const anySolo = song.pads.some((p) => p.solo) || song.tracks.some((t) => t.solo)
-  const tracks: MixParams['tracks'] = {}
-  for (const t of song.tracks) {
-    tracks[t.id] = {
-      volume: t.volume,
-      pan: t.pan,
-      audible: !t.mute && (!anySolo || t.solo),
-      fx: t.fx,
-      sends: t.sends,
-      sidechain: t.sidechain,
-    }
-  }
-  const m = song.mixer
-  return {
-    stepDuration: 60 / song.bpm / 4,
-    master: m.master,
-    reverb: m.reverb,
-    delay: m.delay,
-    drums: { ...m.drums, audible: !m.drums.mute, sends: { reverb: 0, delay: 0 } },
-    tracks,
-    pads: Object.fromEntries(song.pads.map((p) => [p.id, p.sends])),
-  }
-}
+export const transport = new Transport(engine, () => {
+  const s = store.getState()
+  return { song: s.song, mode: s.playMode, patternId: s.currentPatternId }
+})
 
 // Keep the engine in sync with the store.
 let lastSong: Song | null = null
+let lastLoopKey = ''
 
 function syncEngine(): void {
-  const song = store.getState().song
+  const state = store.getState()
+  const song = state.song
+  // Loop length depends on mode, edited pattern and timeline.
+  const loopKey = `${state.playMode}:${Transport.loopLength({ song, mode: state.playMode, patternId: state.currentPatternId })}`
+  if (loopKey !== lastLoopKey) {
+    lastLoopKey = loopKey
+    transport.refreshLength()
+  }
   if (song === lastSong) return
   const prev = lastSong
   lastSong = song
   if (song.bpm !== prev?.bpm) transport.setBpm(song.bpm)
-  const length = song.patterns[0]?.length ?? 16
-  if (length !== prev?.patterns[0]?.length) transport.setLength(length)
   if (song.swing !== prev?.swing) transport.setSwing(swingOffset(song.swing))
   if (song.mixer !== prev?.mixer || song.tracks !== prev?.tracks || song.pads !== prev?.pads || song.bpm !== prev?.bpm) {
     engine.setMix(mixParamsFor(song))

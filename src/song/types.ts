@@ -81,8 +81,25 @@ export interface Pattern {
   notes: Record<string, Note[]>
 }
 
+/** A pattern placed on the song timeline. Positions in steps (16 per bar). */
+export interface Clip {
+  id: string
+  pattern: string
+  /** Timeline row, 0-based (rows are only for layout; every clip plays everything in its pattern). */
+  lane: number
+  start: number
+  /** Longer than the pattern = the pattern repeats; shorter = it is cut. */
+  length: number
+}
+
+export interface Arrangement {
+  clips: Clip[]
+  /** Loop region in steps; null = the whole song. */
+  loop: { start: number; end: number } | null
+}
+
 export const SONG_FORMAT = 'easymusic-song'
-export const SONG_VERSION = 3
+export const SONG_VERSION = 4
 
 export interface Song {
   format: typeof SONG_FORMAT
@@ -96,6 +113,7 @@ export interface Song {
   tracks: SynthTrack[]
   mixer: MixerState
   patterns: Pattern[]
+  arrangement: Arrangement
 }
 
 export const LIMITS = {
@@ -109,6 +127,12 @@ export const LIMITS = {
   /** Allowed pattern lengths in the UI (1, 2, 4 bars). */
   patternLengths: [16, 32, 64],
   maxPatternLength: 64,
+  maxPatterns: 32,
+  lanes: 8,
+  maxClips: 256,
+  /** Longest song, in steps (64 bars at 16 steps). */
+  maxSongSteps: 1024,
+  stepsPerBar: 16,
   /** MIDI note range of the piano roll. */
   midi: { min: 0, max: 127 },
 } as const

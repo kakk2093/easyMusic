@@ -3,7 +3,9 @@ import { store, transport } from '../state/app'
 import { currentProjectName, saveSong } from '../state/projectActions'
 import { LIMITS } from '../song/types'
 import { useAppState } from './hooks'
+import { ArrangementView } from './ArrangementView'
 import { MixerView } from './MixerView'
+import { PatternBar } from './PatternBar'
 import { PadStrip } from './PadStrip'
 import { PianoRoll } from './PianoRoll'
 import { StepGrid } from './StepGrid'
@@ -13,13 +15,13 @@ import { TransportBar } from './TransportBar'
 
 export function App() {
   const pads = useAppState((s) => s.song.pads)
-  const pattern = useAppState((s) => s.song.patterns[0])
+  const pattern = useAppState((s) => s.song.patterns.find((p) => p.id === s.currentPatternId) ?? s.song.patterns[0])
   const sampleStatus = useAppState((s) => s.samples)
   const tracks = useAppState((s) => s.song.tracks)
   const songKey = useAppState((s) => s.song.key)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [drumsOpen, setDrumsOpen] = useState(true)
-  const [view, setView] = useState<'pattern' | 'mixer'>('pattern')
+  const [view, setView] = useState<'pattern' | 'song' | 'mixer'>('pattern')
   const selected = tracks.find((t) => t.id === selectedId) ?? tracks[0] ?? null
   const [message, setMessage] = useState('Click the grid to place hits, press Space to play.')
   const [projectName, setProjectName] = useState<string | null>(null)
@@ -74,6 +76,9 @@ export function App() {
         <button className={`tab${view === 'pattern' ? ' active' : ''}`} onClick={() => setView('pattern')}>
           Pattern
         </button>
+        <button className={`tab${view === 'song' ? ' active' : ''}`} onClick={() => setView('song')}>
+          Song
+        </button>
         <button className={`tab${view === 'mixer' ? ' active' : ''}`} onClick={() => setView('mixer')}>
           Mixer
         </button>
@@ -82,8 +87,13 @@ export function App() {
         <main className="rack">
           <MixerView />
         </main>
+      ) : view === 'song' ? (
+        <main className="rack">
+          <ArrangementView onOpenPattern={() => setView('pattern')} />
+        </main>
       ) : (
       <main className="rack">
+        <PatternBar />
         <div className="rack-title">
           <button className="collapse" onClick={() => setDrumsOpen(!drumsOpen)} title="Show / hide">
             {drumsOpen ? '▾' : '▸'} Drum rack

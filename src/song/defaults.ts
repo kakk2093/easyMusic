@@ -93,6 +93,8 @@ export function createDefaultSong(): Song {
     tracks: [bass],
     mixer: defaultMixer('kick'),
     patterns: [{ id: 'main', name: 'Pattern 1', length: 16, steps, notes: { [bass.id]: bassNotes } }],
+    // Four bars of the groove on the timeline.
+    arrangement: { clips: [{ id: 'clip1', pattern: 'main', lane: 0, start: 0, length: 64 }], loop: null },
   }
 }
 
@@ -112,4 +114,18 @@ export function newPadId(song: Song): string {
 /** Unique synth track id (pads and tracks share one id space to keep json keys unambiguous). */
 export function newTrackId(song: Song): string {
   return uniqueId([...song.pads.map((p) => p.id), ...song.tracks.map((t) => t.id)], 'synth')
+}
+
+export function newPatternId(song: Song): string {
+  return uniqueId(
+    song.patterns.map((p) => p.id),
+    'pattern',
+  )
+}
+
+export function newClipId(song: Song): string {
+  return uniqueId(
+    song.arrangement.clips.map((c) => c.id),
+    'clip',
+  )
 }

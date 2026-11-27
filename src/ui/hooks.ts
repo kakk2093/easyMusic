@@ -11,6 +11,10 @@ export function usePlayhead(): number {
   return useSyncExternalStore(transport.subscribe, () => transport.currentStep)
 }
 
+export function useSongPlayhead(): number {
+  return useSyncExternalStore(transport.subscribe, () => transport.currentSongStep)
+}
+
 export function useIsPlaying(): boolean {
   return useSyncExternalStore(transport.subscribe, () => transport.isPlaying)
 }

@@ -17,6 +17,8 @@ import {
   type Pad,
   type Pattern,
   type SampleRef,
+  type Arrangement,
+  type Clip,
   type MixerState,
   type Song,
   type SynthTrack,
@@ -188,6 +190,50 @@ function parseMixer(v: unknown, padIds: string[]): MixerState {
   }
 }
 
+/**
+ * Timeline. Clips must point at existing patterns. Files older than v4 have
+ * no timeline: they get the first pattern repeated over four bars.
+ */
+function parseArrangement(v: unknown, patterns: Pattern[]): Arrangement {
+  const ids = new Set(patterns.map((p) => p.id))
+  if (!v || typeof v !== 'object') {
+    const first = patterns[0]
+    return {
+      clips: first ? [{ id: 'clip1', pattern: first.id, lane: 0, start: 0, length: Math.max(64, first.length) }] : [],
+      loop: null,
+    }
+  }
+  const o = v as Record<string, unknown>
+  const clips: Clip[] = []
+  const clipIds = new Set<string>()
+  const max = LIMITS.maxSongSteps
+  for (const raw of Array.isArray(o.clips) ? o.clips.slice(0, LIMITS.maxClips) : []) {
+    if (!raw || typeof raw !== 'object') continue
+    const c = raw as Record<string, unknown>
+    if (typeof c.pattern !== 'string' || !ids.has(c.pattern) || typeof c.start !== 'number') continue
+    let id = typeof c.id === 'string' && c.id ? c.id : `clip${clips.length + 1}`
+    while (clipIds.has(id)) id = `${id}_`
+    clipIds.add(id)
+    const start = Math.round(clamp(c.start, 0, max - 1))
+    const patternLength = patterns.find((p) => p.id === c.pattern)!.length
+    clips.push({
+      id,
+      pattern: c.pattern,
+      lane: Math.round(num(c.lane, 0, 0, LIMITS.lanes - 1)),
+      start,
+      length: Math.round(num(c.length, patternLength, 1, max - start)),
+    })
+  }
+  let loop: Arrangement['loop'] = null
+  if (o.loop && typeof o.loop === 'object') {
+    const l = o.loop as Record<string, unknown>
+    const start = Math.round(num(l.start, 0, 0, max))
+    const end = Math.round(num(l.end, 0, 0, max))
+    if (end > start) loop = { start, end }
+  }
+  return { clips, loop }
+}
+
 function parseKey(v: unknown): SongKey {
   const o = v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
   return {
@@ -198,7 +244,7 @@ function parseKey(v: unknown): SongKey {
 
 /**
  * Parse and validate song.json text. Throws SongParseError with a readable message.
- * Reads every version up to SONG_VERSION (v1 had no key, tracks or notes; v2 no mixer or swing).
+ * Reads every version up to SONG_VERSION (v1 had no key, tracks or notes; v2 no mixer or swing; v3 no timeline).
  */
 export function parseSong(text: string): Song {
   let data: unknown
@@ -224,6 +270,12 @@ export function parseSong(text: string): Song {
   const padIds = pads.map((p) => p.id)
   const trackIds = tracks.map((t) => t.id)
   const rawPatterns: unknown[] = Array.isArray(o.patterns) && o.patterns.length > 0 ? o.patterns : [{}]
+  const patterns = rawPatterns.slice(0, LIMITS.maxPatterns).map((p, i) => parsePattern(p, i, padIds, trackIds))
+  const patternIds = new Set<string>()
+  for (const p of patterns) {
+    if (patternIds.has(p.id)) fail(`Duplicate pattern id "${p.id}"`)
+    patternIds.add(p.id)
+  }
   return {
     format: SONG_FORMAT,
     version: SONG_VERSION,
@@ -233,7 +285,8 @@ export function parseSong(text: string): Song {
     pads,
     tracks,
     mixer: parseMixer(o.mixer, padIds),
-    patterns: rawPatterns.map((p, i) => parsePattern(p, i, padIds, trackIds)),
+    patterns,
+    arrangement: parseArrangement(o.arrangement, patterns),
   }
 }
 
@@ -308,5 +361,11 @@ export function normalizeSong(song: Song): Song {
         ]),
       ),
     })),
+    arrangement: {
+      clips: [...song.arrangement.clips]
+        .sort((a, b) => a.start - b.start || a.lane - b.lane)
+        .map((c) => ({ id: c.id, pattern: c.pattern, lane: c.lane, start: c.start, length: c.length })),
+      loop: song.arrangement.loop ? { start: song.arrangement.loop.start, end: song.arrangement.loop.end } : null,
+    },
   }
 }

@@ -19,19 +19,20 @@ export interface VoiceParams {
 export const dbToGain = (db: number) => (db <= -60 ? 0 : 10 ** (db / 20))
 
 /**
- * Owns the AudioContext, the mixer and the decoded buffers of every pad.
+ * Owns the audio context, the mixer and the decoded buffers of every pad.
+ * Works on a live AudioContext or on an OfflineAudioContext (WAV export).
  * Knows nothing about React or the song structure.
  */
 export class AudioEngine {
-  readonly ctx: AudioContext
+  readonly ctx: BaseAudioContext
   readonly mixer: Mixer
   private readonly limiter: DynamicsCompressorNode
   private readonly buffers = new Map<string, AudioBuffer>()
   private readonly builtinCache = new Map<BuiltinDrum, AudioBuffer>()
   private readonly synths = new Map<string, SynthTrackNode>()
 
-  constructor() {
-    this.ctx = new AudioContext({ latencyHint: 'interactive' })
+  constructor(ctx: BaseAudioContext = new AudioContext({ latencyHint: 'interactive' })) {
+    this.ctx = ctx
     // Gentle safety limiter so stacked hits do not clip hard.
     this.limiter = this.ctx.createDynamicsCompressor()
     this.limiter.threshold.value = -3
@@ -45,7 +46,7 @@ export class AudioEngine {
 
   /** Browsers start the context suspended until a user gesture. */
   async resume(): Promise<void> {
-    if (this.ctx.state !== 'running') await this.ctx.resume()
+    if (this.ctx instanceof AudioContext && this.ctx.state !== 'running') await this.ctx.resume()
   }
 
   get now(): number {
@@ -54,7 +55,8 @@ export class AudioEngine {
 
   /** Output latency estimate, seconds (for syncing visuals with what is heard). */
   get outputLatency(): number {
-    return (this.ctx.outputLatency || 0) + (this.ctx.baseLatency || 0)
+    const ctx = this.ctx as Partial<AudioContext>
+    return (ctx.outputLatency || 0) + (ctx.baseLatency || 0)
   }
 
   /** Apply all mixer settings (idempotent, cheap to call on every change). */

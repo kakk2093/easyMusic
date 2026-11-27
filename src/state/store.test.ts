@@ -45,4 +45,29 @@ describe('Store', () => {
     store.removePad('kick')
     expect(store.getState().song.mixer.sidechainSource).toBeNull()
   })
+
+  it('edits the selected pattern, duplicates and removes patterns with their clips', () => {
+    const store = new Store()
+    const copy = store.duplicatePattern()!
+    expect(store.getState().currentPatternId).toBe(copy)
+    store.setStep('snare', 4, 1)
+    const song = store.getState().song
+    expect(song.patterns.find((p) => p.id === copy)!.steps.snare[4]).toBe(1)
+    expect(song.patterns.find((p) => p.id === 'main')!.steps.snare[4]).toBe(0)
+    const clip = store.addClip(copy, 2, 64)!
+    expect(store.getState().song.arrangement.clips.find((c) => c.id === clip)).toMatchObject({ lane: 2, start: 64, length: 16 })
+    store.removePattern(copy)
+    expect(store.getState().currentPatternId).toBe('main')
+    expect(store.getState().song.arrangement.clips.some((c) => c.id === clip)).toBe(false)
+    store.removePattern('main') // the last pattern stays
+    expect(store.getState().song.patterns).toHaveLength(1)
+  })
+
+  it('sets and clears the loop region', () => {
+    const store = new Store()
+    store.setLoop({ start: 16, end: 48 })
+    expect(store.getState().song.arrangement.loop).toEqual({ start: 16, end: 48 })
+    store.setLoop({ start: 16, end: 16 })
+    expect(store.getState().song.arrangement.loop).toBeNull()
+  })
 })

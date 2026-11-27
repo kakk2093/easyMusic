@@ -1,8 +1,27 @@
 import { SWING_LIMITS, makeEffect, type Effect, type EffectType } from '../audio/mixTypes'
 import { presetCopy, type SynthParams } from '../audio/synthParams'
 import type { SongKey } from '../music/scale'
-import { createDefaultSong, emptySteps, makePad, makeTrack, newPadId, newTrackId } from '../song/defaults'
-import { LIMITS, type MixerState, type Note, type Pad, type Pattern, type Song, type SynthTrack } from '../song/types'
+import type { PlayMode } from '../audio/transport'
+import {
+  createDefaultSong,
+  emptySteps,
+  makePad,
+  makeTrack,
+  newClipId,
+  newPadId,
+  newPatternId,
+  newTrackId,
+} from '../song/defaults'
+import {
+  LIMITS,
+  type Clip,
+  type MixerState,
+  type Note,
+  type Pad,
+  type Pattern,
+  type Song,
+  type SynthTrack,
+} from '../song/types'
 
 export type SampleState = 'ok' | 'loading' | 'missing' | 'error' | 'empty'
 
@@ -15,6 +34,9 @@ export interface AppState {
   song: Song
   /** Load state of each pad's sample, keyed by pad id. */
   samples: Record<string, SampleStatus>
+  /** Pattern open in the drum rack / piano roll (and looped in Pattern mode). Not saved. */
+  currentPatternId: string
+  playMode: PlayMode
 }
 
 type Listener = () => void
@@ -28,7 +50,7 @@ export class Store {
   private readonly listeners = new Set<Listener>()
 
   constructor(song: Song = createDefaultSong()) {
-    this.state = { song, samples: {} }
+    this.state = { song, samples: {}, currentPatternId: song.patterns[0].id, playMode: 'pattern' }
   }
 
   getState = (): AppState => this.state
@@ -48,7 +70,103 @@ export class Store {
   }
 
   replaceSong(song: Song): void {
-    this.set({ ...this.state, song, samples: {} })
+    this.set({ ...this.state, song, samples: {}, currentPatternId: song.patterns[0].id })
+  }
+
+  /** The pattern being edited. */
+  currentPattern(): Pattern {
+    const s = this.state
+    return s.song.patterns.find((p) => p.id === s.currentPatternId) ?? s.song.patterns[0]
+  }
+
+  selectPattern(id: string): void {
+    if (this.state.song.patterns.some((p) => p.id === id)) this.set({ ...this.state, currentPatternId: id })
+  }
+
+  setPlayMode(playMode: PlayMode): void {
+    this.set({ ...this.state, playMode })
+  }
+
+  // ---------- patterns ----------
+
+  /** New empty pattern (same length as the current one), selected for editing. */
+  addPattern(): string | null {
+    const song = this.state.song
+    if (song.patterns.length >= LIMITS.maxPatterns) return null
+    const id = newPatternId(song)
+    const length = this.currentPattern().length
+    const pattern: Pattern = {
+      id,
+      name: `Pattern ${song.patterns.length + 1}`,
+      length,
+      steps: Object.fromEntries(song.pads.map((p) => [p.id, emptySteps(length)])),
+      notes: Object.fromEntries(song.tracks.map((t) => [t.id, []])),
+    }
+    this.set({ ...this.state, song: { ...song, patterns: [...song.patterns, pattern] }, currentPatternId: id })
+    return id
+  }
+
+  /** Copy of the current pattern, selected for editing (the usual way to make a variation). */
+  duplicatePattern(): string | null {
+    const song = this.state.song
+    if (song.patterns.length >= LIMITS.maxPatterns) return null
+    const src = this.currentPattern()
+    const id = newPatternId(song)
+    const copy: Pattern = { ...structuredClone(src), id, name: `${src.name} copy` }
+    const index = song.patterns.indexOf(src) + 1
+    const patterns = [...song.patterns.slice(0, index), copy, ...song.patterns.slice(index)]
+    this.set({ ...this.state, song: { ...song, patterns }, currentPatternId: id })
+    return id
+  }
+
+  renamePattern(id: string, name: string): void {
+    this.setSong((s) => ({ ...s, patterns: s.patterns.map((p) => (p.id === id ? { ...p, name } : p)) }))
+  }
+
+  /** Delete a pattern and its clips; the last pattern cannot be deleted. */
+  removePattern(id: string): void {
+    const song = this.state.song
+    if (song.patterns.length <= 1) return
+    const patterns = song.patterns.filter((p) => p.id !== id)
+    const clips = song.arrangement.clips.filter((c) => c.pattern !== id)
+    this.set({
+      ...this.state,
+      song: { ...song, patterns, arrangement: { ...song.arrangement, clips } },
+      currentPatternId: this.state.currentPatternId === id ? patterns[0].id : this.state.currentPatternId,
+    })
+  }
+
+  // ---------- timeline ----------
+
+  private setClips(fn: (clips: Clip[]) => Clip[]): void {
+    this.setSong((s) => ({ ...s, arrangement: { ...s.arrangement, clips: fn(s.arrangement.clips) } }))
+  }
+
+  /** Place a clip of a pattern; returns its id. */
+  addClip(pattern: string, lane: number, start: number, length?: number): string | null {
+    const song = this.state.song
+    const p = song.patterns.find((x) => x.id === pattern)
+    if (!p || song.arrangement.clips.length >= LIMITS.maxClips) return null
+    const id = newClipId(song)
+    const s0 = Math.max(0, Math.min(LIMITS.maxSongSteps - 1, Math.round(start)))
+    const len = Math.max(1, Math.min(LIMITS.maxSongSteps - s0, Math.round(length ?? p.length)))
+    const clip: Clip = { id, pattern, lane: Math.max(0, Math.min(LIMITS.lanes - 1, lane)), start: s0, length: len }
+    this.setClips((clips) => [...clips, clip])
+    return id
+  }
+
+  updateClip(id: string, patch: Partial<Omit<Clip, 'id'>>): void {
+    this.setClips((clips) => clips.map((c) => (c.id === id ? { ...c, ...patch } : c)))
+  }
+
+  removeClip(id: string): void {
+    this.setClips((clips) => clips.filter((c) => c.id !== id))
+  }
+
+  /** Loop region for Song mode, in steps; null = whole song. */
+  setLoop(loop: { start: number; end: number } | null): void {
+    const value = loop && loop.end > loop.start ? { start: loop.start, end: loop.end } : null
+    this.setSong((s) => ({ ...s, arrangement: { ...s.arrangement, loop: value } }))
   }
 
   setBpm(bpm: number): void {
@@ -127,7 +245,7 @@ export class Store {
 
   /** Set the velocity of one step (0 removes the hit). */
   setStep(padId: string, step: number, velocity: number): void {
-    const pattern = this.state.song.patterns[0]
+    const pattern = this.currentPattern()
     const row = pattern.steps[padId] ?? emptySteps(pattern.length)
     if (row[step] === velocity) return
     const nextRow = row.slice()
@@ -135,12 +253,10 @@ export class Store {
     this.setPattern((p) => ({ ...p, steps: { ...p.steps, [padId]: nextRow } }))
   }
 
-  /** Update the current (first) pattern. */
+  /** Update the pattern being edited. */
   private setPattern(fn: (p: Pattern) => Pattern): void {
-    this.setSong((s) => {
-      const [pattern, ...rest] = s.patterns
-      return { ...s, patterns: [fn(pattern), ...rest] }
-    })
+    const id = this.currentPattern().id
+    this.setSong((s) => ({ ...s, patterns: s.patterns.map((p) => (p.id === id ? fn(p) : p)) }))
   }
 
   /** Remove all drum hits (synth notes stay). */

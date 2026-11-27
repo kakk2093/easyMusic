@@ -1,10 +1,25 @@
+import { playRange, slicesAt, type Slice } from '../song/arrangement'
+import { playStep } from '../song/playback'
 import type { Song } from '../song/types'
 import type { AudioEngine } from './engine'
 import { StepScheduler, type SchedulerTimer } from './scheduler'
 import { WorkerTimer } from './timer'
 
+/** Pattern mode loops the pattern being edited; Song mode plays the timeline. */
+export type PlayMode = 'pattern' | 'song'
+
+export interface PlayContext {
+  song: Song
+  mode: PlayMode
+  /** Pattern being edited (looped in Pattern mode). */
+  patternId: string
+}
+
 interface QueuedStep {
-  step: number
+  /** Step of the edited pattern being heard, -1 if that pattern is not playing. */
+  patternStep: number
+  /** Song step being heard, -1 in Pattern mode. */
+  songStep: number
   time: number
 }
 
@@ -16,25 +31,26 @@ export interface StepLogEntry {
 }
 
 /**
- * Play/Stop, tempo and the playhead. Reads the current song through
- * `getSong` at schedule time, so edits made while playing are heard on the
+ * Play/Stop, tempo and the playhead. Reads the current song and mode through
+ * `getContext` at schedule time, so edits made while playing are heard on the
  * next pass without restarting anything.
  */
 export class Transport {
   readonly scheduler: StepScheduler
   private readonly engine: AudioEngine
-  private readonly getSong: () => Song
+  private readonly getContext: () => PlayContext
   private queue: QueuedStep[] = []
   private rafId = 0
   private current = -1
+  private currentSong = -1
   private readonly listeners = new Set<() => void>()
   /** Ring buffer of recently scheduled steps (diagnostics / tests). */
   readonly log: StepLogEntry[] = []
   private static readonly LOG_SIZE = 4096
 
-  constructor(engine: AudioEngine, getSong: () => Song, timer: SchedulerTimer = new WorkerTimer()) {
+  constructor(engine: AudioEngine, getContext: () => PlayContext, timer: SchedulerTimer = new WorkerTimer()) {
     this.engine = engine
-    this.getSong = getSong
+    this.getContext = getContext
     this.scheduler = new StepScheduler({ now: () => engine.now }, timer, (step, time, abs) => this.onStep(step, time, abs))
   }
 
@@ -42,9 +58,28 @@ export class Transport {
     return this.scheduler.isRunning
   }
 
-  /** Step currently heard, or -1 when stopped. */
+  /** Step of the edited pattern currently heard, or -1. */
   get currentStep(): number {
     return this.current
+  }
+
+  /** Song step currently heard (Song mode), or -1. */
+  get currentSongStep(): number {
+    return this.currentSong
+  }
+
+  /** Length of the loop the scheduler cycles through in the given context. */
+  static loopLength(ctx: PlayContext): number {
+    if (ctx.mode === 'song') {
+      const r = playRange(ctx.song)
+      return r.end - r.start
+    }
+    return (ctx.song.patterns.find((p) => p.id === ctx.patternId) ?? ctx.song.patterns[0])?.length ?? 16
+  }
+
+  /** Re-read the loop length (mode, pattern, timeline or loop region changed). */
+  refreshLength(): void {
+    this.scheduler.setLength(Transport.loopLength(this.getContext()))
   }
 
   subscribe = (fn: () => void): (() => void) => {
@@ -59,9 +94,9 @@ export class Transport {
   async play(): Promise<void> {
     if (this.isPlaying) return
     await this.engine.resume()
-    const song = this.getSong()
-    this.scheduler.setBpm(song.bpm)
-    this.scheduler.setLength(song.patterns[0]?.length ?? 16)
+    const ctx = this.getContext()
+    this.scheduler.setBpm(ctx.song.bpm)
+    this.scheduler.setLength(Transport.loopLength(ctx))
     this.queue = []
     this.log.length = 0
     this.scheduler.start()
@@ -77,6 +112,7 @@ export class Transport {
     cancelAnimationFrame(this.rafId)
     this.queue = []
     this.current = -1
+    this.currentSong = -1
     this.emit()
   }
 
@@ -98,29 +134,19 @@ export class Transport {
   }
 
   private onStep(step: number, time: number, absStep: number): void {
-    const song = this.getSong()
-    const pattern = song.patterns[0]
-    if (pattern) {
-      // Sidechain: hits of the trigger pad duck the channels that ask for it
-      // (even when the trigger pad is muted: a silent "ghost kick" can pump).
-      const trigger = song.mixer.sidechainSource
-      if (trigger && (pattern.steps[trigger]?.[step] ?? 0) > 0) this.engine.mixer.duckAt(time)
-      const anySolo = song.pads.some((p) => p.solo) || song.tracks.some((t) => t.solo)
-      for (const pad of song.pads) {
-        if (pad.mute || (anySolo && !pad.solo)) continue
-        const velocity = pattern.steps[pad.id]?.[step] ?? 0
-        if (velocity > 0) this.engine.playVoice(pad, time, velocity)
-      }
-      const stepDuration = this.scheduler.stepDuration
-      for (const track of song.tracks) {
-        if (track.mute || (anySolo && !track.solo)) continue
-        for (const note of pattern.notes[track.id] ?? []) {
-          if (note.start !== step) continue
-          this.engine.playSynthNote(track.id, track.synth, note.pitch, time, note.length * stepDuration, note.velocity)
-        }
-      }
+    const { song, mode, patternId } = this.getContext()
+    let slices: Slice[]
+    let songStep = -1
+    if (mode === 'song') {
+      songStep = playRange(song).start + step
+      slices = slicesAt(song, songStep)
+    } else {
+      const pattern = song.patterns.find((p) => p.id === patternId) ?? song.patterns[0]
+      slices = pattern ? [{ pattern, step: step % pattern.length, clipId: null }] : []
     }
-    this.queue.push({ step, time })
+    playStep(this.engine, song, slices, time, this.scheduler.stepDuration)
+    const mine = slices.find((s) => s.pattern.id === patternId)
+    this.queue.push({ patternStep: mine ? mine.step : -1, songStep, time })
     if (this.log.length >= Transport.LOG_SIZE) this.log.shift()
     this.log.push({ absStep, time, scheduledAt: this.engine.now })
   }
@@ -128,12 +154,11 @@ export class Transport {
   /** Advance the visual playhead to the step that is actually being heard. */
   private frame = (): void => {
     const heardTime = this.engine.now - this.engine.outputLatency
-    let next = this.current
-    while (this.queue.length > 0 && this.queue[0].time <= heardTime) {
-      next = this.queue.shift()!.step
-    }
-    if (next !== this.current) {
-      this.current = next
+    let next: QueuedStep | null = null
+    while (this.queue.length > 0 && this.queue[0].time <= heardTime) next = this.queue.shift()!
+    if (next && (next.patternStep !== this.current || next.songStep !== this.currentSong)) {
+      this.current = next.patternStep
+      this.currentSong = next.songStep
       this.emit()
     }
     if (this.isPlaying) this.rafId = requestAnimationFrame(this.frame)

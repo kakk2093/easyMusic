@@ -49,12 +49,17 @@ src/
     mixTypes.ts     # effect / send / sidechain / return data, limits, sanitizer, swing math
     effects.ts      # insert effect units (EQ, filter, compressor, distortion) + FxChain
     mixer.ts        # ChannelStrip, ReverbReturn, DelayReturn, Mixer (meters, ducking)
+    wav.ts          # 24-bit WAV encoder + peak (+ tests)
   music/
     scale.ts        # note names, scales, inScale / snapToScale, midiToFreq (+ tests)
   song/             # song model and files, no React
     types.ts        # Song / Pad / SynthTrack / Pattern / Note, value limits
     defaults.ts     # default song (8 built-in pads + groove + offbeat bass)
     serialize.ts    # song.json write/parse/validate (+ tests)
+    arrangement.ts  # timeline math: songEnd, playRange, slicesAt (+ tests)
+    playback.ts     # playStep(): what sounds at one step — shared by transport and render
+    mixParams.ts    # song -> MixParams for the engine
+    render.ts       # offline render of Song mode to WAV (OfflineAudioContext)
     project.ts      # project folder I/O (File System Access API + fallbacks)
   state/
     store.ts        # immutable app store (song, sample status, master volume)
@@ -63,6 +68,7 @@ src/
     projectActions.ts  # New / Open / Save used by the UI
   ui/               # React components + styles.css (dark DAW theme)
     MixerView.tsx   # mixer tab: strips, FX slots, returns; FxEditor.tsx edits one effect
+    ArrangementView.tsx  # Song tab: timeline, clips, loop region; PatternBar.tsx chooses patterns
     Fader.tsx, faderScale.ts, meters.ts  # fader taper, rAF meter loop writing to the DOM
 docs/song-format.md # song.json format — update it whenever the format changes
 ```
@@ -78,7 +84,7 @@ docs/song-format.md # song.json format — update it whenever the format changes
 - A song is a folder: `song.json` (all text) + `samples/` + `presets/`.
   Sample paths in json are relative; `..` and absolute paths are rejected.
 - Bump `version` in `song/types.ts` for incompatible format changes and add a
-  migration in `parseSong`; update `docs/song-format.md`. Current: v3 (v1 and v2 still open).
+  migration in `parseSong`; update `docs/song-format.md`. Current: v4 (v1–v3 still open).
 - Synth voices are native Web Audio nodes, one fresh chain per note, scheduled
   ahead with known note-off time. Envelopes never use `cancelAndHoldAtTime`
   (no Firefox); the release start value is computed analytically in `envelope.ts`.
@@ -96,6 +102,14 @@ docs/song-format.md # song.json format — update it whenever the format changes
   the list of active effects changes; knob moves just update params.
 - Sidechain = scheduled gain envelope on the duck node at each trigger-pad hit
   (sample-accurate, no audio-rate detector). Stop calls `mixer.resetDucks()`.
+- Patterns: the store keeps `currentPatternId` (edited pattern, not saved) and
+  `playMode` ('pattern' | 'song', not saved). All step/note edits go to the
+  current pattern. Pattern mode loops it; Song mode plays `playRange(song)` and
+  asks `slicesAt(song, step)` which clips sound. The scheduler loop length is
+  refreshed from `Transport.loopLength` whenever mode / pattern / timeline change.
+- Live playback and WAV export share `playStep` + `mixParamsFor`; the engine runs
+  on any BaseAudioContext. Render adds 0.1 s pre-roll (cut from the file) so
+  mixer params settle, and a 3 s tail.
 - Swing lives in the scheduler: odd steps get `swing * stepDuration` added to their
   time; the grid anchor is untouched. `transport.log[].time` includes swing.
 - Reverb IR is generated (seeded noise, exp decay) and normalized to unit energy
@@ -114,7 +128,7 @@ docs/song-format.md # song.json format — update it whenever the format changes
 1. Transport + step grid + drum rack — done.
 2. Synth + piano roll snapped to a scale — done.
 3. Mixer, effects, sidechain, swing — done.
-4. Pattern arrangement on a timeline, WAV export.
+4. Pattern arrangement on a timeline, WAV export — done.
 5. Slicer, resample, sample library.
 6. Helpers (genre drums, bass, chords, variations) — drafts beside the author's notes.
 7. Optional Python AI service: CLAP sample search, Demucs stem separation, loop generation.

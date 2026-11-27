@@ -52,7 +52,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /** Notes of the track in the current pattern, read fresh from the store (not from a stale render). */
 function currentNotes(trackId: string): Note[] {
-  return store.getState().song.patterns[0].notes[trackId] ?? []
+  return store.currentPattern().notes[trackId] ?? []
 }
 
 /**
