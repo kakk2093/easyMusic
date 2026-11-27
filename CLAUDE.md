@@ -87,6 +87,8 @@ src/
   ai/client.ts      # fetch client for the AI service (soft failures, job polling)
     Fader.tsx, faderScale.ts, meters.ts  # fader taper, rAF meter loop writing to the DOM
 docs/song-format.md # song.json format — update it whenever the format changes
+docs/guide.md       # user guide (Russian) — update when UI behaviour changes
+docs/architecture.md # architecture overview (Russian) for developers
 ai-service/         # step 7: optional local Python service (FastAPI), see its README
   easymusic_ai/     # server.py (API), jobs.py (one worker), search.py (CLAP index),
                     # backends/real.py (CLAP, Demucs, MusicGen; GpuSlot), backends/fake.py
