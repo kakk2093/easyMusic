@@ -151,7 +151,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             # Generate a little more, then cut an exact, click-free loop.
             audio, sr = b.generator().generate(req.prompt, req.seconds + 1.0, req.seed, ctx.progress)
             loop = make_loop(resample(audio, sr, OUTPUT_SR), OUTPUT_SR, req.seconds)
-            name = f"{_safe_name(req.prompt)[:40]}-{req.seed}.wav"
+            name = f"{_safe_name(req.prompt)[:60]}-{req.seed}.wav"
             ctx.add_file(name, wav_bytes(loop, OUTPUT_SR))
             peak = float(np.max(np.abs(loop))) if loop.size else 0.0
             return {"file": name, "seconds": req.seconds, "peak": round(peak, 3)}

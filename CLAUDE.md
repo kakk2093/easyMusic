@@ -152,7 +152,11 @@ ai-service/         # step 7: optional local Python service (FastAPI), see its R
   Results go to the library ("AI stems", "AI loops"), never straight into the song.
   `EASYMUSIC_AI_FAKE=1` runs numpy stand-ins (tests, UI checks without a GPU).
   Torch is installed from the cu126 index; demucs with `--no-deps` (its torchaudio
-  pin is too old; audio I/O is done with soundfile).
+  pin is too old; audio I/O is done with soundfile). Verified with torch 2.14 +
+  transformers 5.24: `get_*_features` return output objects (handled in `_norm`);
+  models load with `local_files_only=True` first so they work offline once cached.
+  Smoke numbers on the RTX 3050: CLAP 0.7 GB, Demucs 3-min song 10 s / 0.54 GB,
+  MusicGen 2-bar loop ~15 s / 1.3 GB.
 - Swing lives in the scheduler: odd steps get `swing * stepDuration` added to their
   time; the grid anchor is untouched. `transport.log[].time` includes swing.
 - Reverb IR is generated (seeded noise, exp decay) and normalized to unit energy

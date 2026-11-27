@@ -58,6 +58,15 @@ class GpuSlot:
 SLOT = GpuSlot()
 
 
+def pretrained(cls: Any, model_id: str, **kwargs: Any) -> Any:
+    """Load from the local Hugging Face cache first (works offline, no network checks);
+    download only when the weights are not there yet."""
+    try:
+        return cls.from_pretrained(model_id, local_files_only=True, **kwargs)
+    except OSError:
+        return cls.from_pretrained(model_id, **kwargs)
+
+
 # ---------------------------------------------------------------- CLAP
 
 CLAP_ID = "laion/clap-htsat-unfused"
@@ -71,13 +80,16 @@ class ClapEmbedder:
         def load() -> tuple[Any, Any]:
             from transformers import ClapModel, ClapProcessor
 
-            model = ClapModel.from_pretrained(CLAP_ID).to(DEVICE).eval()
-            return model, ClapProcessor.from_pretrained(CLAP_ID)
+            model = pretrained(ClapModel, CLAP_ID).to(DEVICE).eval()
+            return model, pretrained(ClapProcessor, CLAP_ID)
 
         return SLOT.get("clap", load)
 
     @staticmethod
     def _norm(x: Any) -> np.ndarray:
+        # transformers 4 returns a tensor, transformers 5 an output object.
+        if not isinstance(x, torch.Tensor):
+            x = getattr(x, "pooler_output", None) if getattr(x, "pooler_output", None) is not None else x[0]
         v = x.detach().float().cpu().numpy()
         return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)
 
@@ -145,8 +157,8 @@ class MusicGenGenerator:
             from transformers import AutoProcessor, MusicgenForConditionalGeneration
 
             dtype = torch.float16 if DEVICE == "cuda" else torch.float32
-            model = MusicgenForConditionalGeneration.from_pretrained(MUSICGEN_ID, torch_dtype=dtype).to(DEVICE).eval()
-            return model, AutoProcessor.from_pretrained(MUSICGEN_ID)
+            model = pretrained(MusicgenForConditionalGeneration, MUSICGEN_ID, dtype=dtype).to(DEVICE).eval()
+            return model, pretrained(AutoProcessor, MUSICGEN_ID)
 
         return SLOT.get("musicgen", load)
 
