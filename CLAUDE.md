@@ -1,0 +1,88 @@
+# easyMusic — notes for Claude sessions
+
+Hobby app for composing sample-based electronic music (house, techno,
+breakbeat/DnB, trap). Standalone project, unrelated to the author's other work.
+
+**Talk to the author in Russian. Code comments, identifiers and commit messages in English.**
+
+## Author's decisions (do not re-litigate)
+
+- **Control first.** The human makes the music; the program only helps. Helpers
+  (step 6) produce drafts *next to* the author's notes, never overwrite them.
+- **Mouse only.** No MIDI keyboard. Every control must be comfortable with a
+  mouse: drag up/down on knobs and numbers, wheel, double-click to reset or type,
+  right-click to remove. No feature may require a keyboard (shortcuts are extras).
+- **Electronic music on samples** — drum racks, slicing, resampling come first.
+- **AI is optional and later**, as a separate Python service (laptop RTX 3050,
+  4 GB VRAM — keep models small). The app must work fully without it.
+
+## Stack
+
+- Vite + TypeScript + React 19, ESLint (flat config, typescript-eslint), vitest.
+- TypeScript is pinned to `~6.0` because typescript-eslint does not support TS 7 yet.
+- Audio: Web Audio API. Later AudioWorklet for synths/effects, then Tauri wrapper.
+- No state library: a tiny store in `src/state/store.ts` + `useSyncExternalStore`.
+
+## Commands
+
+```sh
+npm run dev     # dev server, http://localhost:5173
+npm run check   # tsc -b && eslint . && vitest run — run before every commit
+npm test        # vitest only
+npm run build
+```
+
+## Structure
+
+```
+src/
+  audio/            # sound core, NO React imports here
+    scheduler.ts    # lookahead step scheduler, pure TS, injected clock/timer
+    scheduler.test.ts  # proves no drift / no skipped steps / tempo changes
+    timer.ts        # Web Worker tick (not throttled in background tabs)
+    engine.ts       # AudioContext, master bus + limiter, pad buffers, playVoice()
+    transport.ts    # play/stop/bpm, reads the song at schedule time, playhead
+    drumSynth.ts    # built-in drums rendered into Float32Arrays (seeded noise)
+  song/             # song model and files, no React
+    types.ts        # Song / Pad / Pattern, value limits
+    defaults.ts     # default song (8 built-in pads + groove)
+    serialize.ts    # song.json write/parse/validate (+ tests)
+    project.ts      # project folder I/O (File System Access API + fallbacks)
+  state/
+    store.ts        # immutable app store (song, sample status, master volume)
+    app.ts          # singletons: engine, store, samples, transport (+ window.__easyMusic in dev)
+    samples.ts      # decode/assign samples to pads, keeps original bytes for saving
+    projectActions.ts  # New / Open / Save used by the UI
+  ui/               # React components + styles.css (dark DAW theme)
+docs/song-format.md # song.json format — update it whenever the format changes
+```
+
+## Architecture rules
+
+- Timing never depends on React or rendering. The scheduler computes step times
+  from an anchor (`anchorTime + n * stepDuration`), never by accumulating;
+  keep it that way (swing/groove later = per-step offset on top of the grid).
+- The transport reads `store.getState().song` inside the step callback, so edits
+  while playing are heard on the next pass. Do not copy song data into audio objects.
+- The playhead shown is the step being *heard* (`currentTime - outputLatency`).
+- A song is a folder: `song.json` (all text) + `samples/` + `presets/`.
+  Sample paths in json are relative; `..` and absolute paths are rejected.
+- Bump `version` in `song/types.ts` for incompatible format changes and add a
+  migration in `parseSong`; update `docs/song-format.md`.
+
+## Debugging in the browser (dev only)
+
+`window.__easyMusic` exposes `{ engine, store, samples, transport }`.
+`transport.log` holds the last scheduled steps (`absStep`, `time`, `scheduledAt`)
+— use it to check timing: every `time` must equal `t0 + absStep * stepDuration`
+and `scheduledAt < time`.
+
+## Roadmap
+
+1. Transport + step grid + drum rack — done.
+2. Synth + piano roll snapped to a scale.
+3. Mixer, effects, sidechain, swing.
+4. Pattern arrangement on a timeline, WAV export.
+5. Slicer, resample, sample library.
+6. Helpers (genre drums, bass, chords, variations) — drafts beside the author's notes.
+7. Optional Python AI service: CLAP sample search, Demucs stem separation, loop generation.
