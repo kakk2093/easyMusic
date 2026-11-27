@@ -98,7 +98,17 @@ function parsePad(v: unknown, index: number): Pad {
     mute: o.mute === true,
     solo: o.solo === true,
     sends: sanitizeSends(o.sends),
+    region: parseRegion(o.region),
   }
+}
+
+/** Part of a sample in seconds; anything invalid means the whole sample. */
+function parseRegion(v: unknown): Pad['region'] {
+  if (!v || typeof v !== 'object') return null
+  const o = v as Record<string, unknown>
+  if (typeof o.start !== 'number' || typeof o.end !== 'number') return null
+  const start = Math.max(0, o.start)
+  return Number.isFinite(start) && Number.isFinite(o.end) && o.end > start ? { start, end: o.end } : null
 }
 
 function parseTrack(v: unknown, index: number): SynthTrack {
@@ -244,7 +254,7 @@ function parseKey(v: unknown): SongKey {
 
 /**
  * Parse and validate song.json text. Throws SongParseError with a readable message.
- * Reads every version up to SONG_VERSION (v1 had no key, tracks or notes; v2 no mixer or swing; v3 no timeline).
+ * Reads every version up to SONG_VERSION (v1 had no key, tracks or notes; v2 no mixer or swing; v3 no timeline; v4 no slice regions).
  */
 export function parseSong(text: string): Song {
   let data: unknown
@@ -322,6 +332,7 @@ export function normalizeSong(song: Song): Song {
       mute: p.mute,
       solo: p.solo,
       sends: roundDeep(p.sends),
+      region: p.region ? { start: round(p.region.start, 5), end: round(p.region.end, 5) } : null,
     })),
     tracks: song.tracks.map((t) => ({
       id: t.id,

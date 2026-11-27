@@ -50,6 +50,7 @@ src/
     effects.ts      # insert effect units (EQ, filter, compressor, distortion) + FxChain
     mixer.ts        # ChannelStrip, ReverbReturn, DelayReturn, Mixer (meters, ducking)
     wav.ts          # 24-bit WAV encoder + peak (+ tests)
+    onsets.ts       # transient detection, equal slices, bars/tempo estimate (+ tests)
   music/
     scale.ts        # note names, scales, inScale / snapToScale, midiToFreq (+ tests)
   song/             # song model and files, no React
@@ -59,16 +60,20 @@ src/
     arrangement.ts  # timeline math: songEnd, playRange, slicesAt (+ tests)
     playback.ts     # playStep(): what sounds at one step — shared by transport and render
     mixParams.ts    # song -> MixParams for the engine
-    render.ts       # offline render of Song mode to WAV (OfflineAudioContext)
+    render.ts       # offline render: renderSteps, Song -> WAV, pattern resample, isolate()
     project.ts      # project folder I/O (File System Access API + fallbacks)
   state/
     store.ts        # immutable app store (song, sample status, master volume)
     app.ts          # singletons: engine, store, samples, transport (+ window.__easyMusic in dev)
     samples.ts      # decode/assign samples to pads, keeps original bytes for saving
-    projectActions.ts  # New / Open / Save used by the UI
+    projectActions.ts  # New / Open / Save / Export used by the UI
+    library.ts      # sample library: folder scan (handle kept in IndexedDB), added files
+    slicer.ts       # slicer state: source, markers, auto-detect, slices -> pads + pattern
   ui/               # React components + styles.css (dark DAW theme)
     MixerView.tsx   # mixer tab: strips, FX slots, returns; FxEditor.tsx edits one effect
     ArrangementView.tsx  # Song tab: timeline, clips, loop region; PatternBar.tsx chooses patterns
+    LibraryPanel.tsx     # sample browser sidebar (drag source, LIBRARY_DRAG_TYPE)
+    SamplerView.tsx, Waveform.tsx  # Sampler tab: slicer with markers, resample
     Fader.tsx, faderScale.ts, meters.ts  # fader taper, rAF meter loop writing to the DOM
 docs/song-format.md # song.json format — update it whenever the format changes
 ```
@@ -84,7 +89,7 @@ docs/song-format.md # song.json format — update it whenever the format changes
 - A song is a folder: `song.json` (all text) + `samples/` + `presets/`.
   Sample paths in json are relative; `..` and absolute paths are rejected.
 - Bump `version` in `song/types.ts` for incompatible format changes and add a
-  migration in `parseSong`; update `docs/song-format.md`. Current: v4 (v1–v3 still open).
+  migration in `parseSong`; update `docs/song-format.md`. Current: v5 (v1–v4 still open).
 - Synth voices are native Web Audio nodes, one fresh chain per note, scheduled
   ahead with known note-off time. Envelopes never use `cancelAndHoldAtTime`
   (no Firefox); the release start value is computed analytically in `envelope.ts`.
@@ -110,6 +115,15 @@ docs/song-format.md # song.json format — update it whenever the format changes
 - Live playback and WAV export share `playStep` + `mixParamsFor`; the engine runs
   on any BaseAudioContext. Render adds 0.1 s pre-roll (cut from the file) so
   mixer params settle, and a 3 s tail.
+- Slices are pads with `region` (seconds) sharing one decoded AudioBuffer and one
+  samples/ file. `playVoice` plays `start(t, offset, duration)` with 2 ms fade-in /
+  4 ms fade-out at cut edges. Auto-detect only suggests markers; the author edits them.
+- Library files are never referenced by songs: using one copies it into the project
+  (`samples.assignFile`). Drag payload: `{kind:'file', id} | {kind:'builtin', name}`.
+  Synthetic DragEvents are needed to test drag & drop (automated mouse does not
+  start HTML5 drags).
+- Resample renders exactly one pattern pass (`renderPattern`, no tail) through the
+  full mix; `isolate()` mutes everything except the chosen source.
 - Swing lives in the scheduler: odd steps get `swing * stepDuration` added to their
   time; the grid anchor is untouched. `transport.log[].time` includes swing.
 - Reverb IR is generated (seeded noise, exp decay) and normalized to unit energy
@@ -129,6 +143,6 @@ docs/song-format.md # song.json format — update it whenever the format changes
 2. Synth + piano roll snapped to a scale — done.
 3. Mixer, effects, sidechain, swing — done.
 4. Pattern arrangement on a timeline, WAV export — done.
-5. Slicer, resample, sample library.
+5. Slicer, resample, sample library — done.
 6. Helpers (genre drums, bass, chords, variations) — drafts beside the author's notes.
 7. Optional Python AI service: CLAP sample search, Demucs stem separation, loop generation.

@@ -13,7 +13,19 @@ import {
 } from './types'
 
 export function makePad(id: string, name: string, sample: SampleRef): Pad {
-  return { id, name, sample, volume: -3, pitch: 0, decay: 4, pan: 0, mute: false, solo: false, sends: { ...NO_SENDS } }
+  return {
+    id,
+    name,
+    sample,
+    volume: -3,
+    pitch: 0,
+    decay: 4,
+    pan: 0,
+    mute: false,
+    solo: false,
+    sends: { ...NO_SENDS },
+    region: null,
+  }
 }
 
 export function makeTrack(id: string, name: string, presetName: string): SynthTrack {

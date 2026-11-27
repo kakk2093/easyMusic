@@ -1,5 +1,7 @@
 import { memo, useRef, useState } from 'react'
-import { engine, samples, store } from '../state/app'
+import { engine, library, samples, store } from '../state/app'
+import { LIBRARY_DRAG_TYPE } from '../state/library'
+import type { LibraryDrag } from './LibraryPanel'
 import { LIMITS, type Pad } from '../song/types'
 import type { SampleStatus } from '../state/store'
 import { Knob } from './Knob'
@@ -52,7 +54,7 @@ export const PadStrip = memo(function PadStrip({ pad, index, status, anySolo, on
     <div
       className={`pad-strip${dropping ? ' dropping' : ''}${silenced ? ' silenced' : ''}`}
       onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes('Files')) return
+        if (!e.dataTransfer.types.includes('Files') && !e.dataTransfer.types.includes(LIBRARY_DRAG_TYPE)) return
         e.preventDefault()
         e.dataTransfer.dropEffect = 'copy'
         setDropping(true)
@@ -62,6 +64,20 @@ export const PadStrip = memo(function PadStrip({ pad, index, status, anySolo, on
         e.preventDefault()
         e.stopPropagation()
         setDropping(false)
+        const lib = e.dataTransfer.getData(LIBRARY_DRAG_TYPE)
+        if (lib) {
+          const d = JSON.parse(lib) as LibraryDrag
+          if (d.kind === 'builtin') {
+            samples.assignBuiltin(pad.id, d.name)
+            onMessage(`Pad ${index + 1}: built-in ${d.name}`)
+          } else {
+            library
+              .getFile(d.id)
+              .then(loadFile)
+              .catch((err: unknown) => onMessage(`Cannot load: ${(err as Error).message}`))
+          }
+          return
+        }
         const file = e.dataTransfer.files[0]
         if (file) void loadFile(file)
       }}
@@ -105,7 +121,7 @@ export const PadStrip = memo(function PadStrip({ pad, index, status, anySolo, on
                   : 'builtin' in pad.sample
                     ? 'built-in'
                     : 'file' in pad.sample
-                      ? pad.sample.file.split('/').pop()
+                      ? `${pad.sample.file.split('/').pop()}${pad.region ? ` · ${pad.region.start.toFixed(2)}–${pad.region.end.toFixed(2)} s` : ''}`
                       : 'url'}
         </span>
       </button>

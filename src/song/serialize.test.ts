@@ -72,7 +72,7 @@ describe('song.json', () => {
         patterns: [{ length: 16, steps: { kick: [1] } }],
       }),
     )
-    expect(song.version).toBe(4)
+    expect(song.version).toBe(5)
     expect(song.key).toEqual({ root: 'A', scale: 'minor' })
     expect(song.tracks).toEqual([])
     expect(song.patterns[0].notes).toEqual({})
@@ -123,7 +123,7 @@ describe('song.json', () => {
         patterns: [{ length: 16 }],
       }),
     )
-    expect(song.version).toBe(4)
+    expect(song.version).toBe(5)
     expect(song.swing).toBe(50)
     expect(song.mixer.sidechainSource).toBe('kick')
     expect(song.mixer.master.volume).toBe(-3)
@@ -180,5 +180,17 @@ describe('song.json', () => {
       { id: 'x_', pattern: 'a', lane: 0, start: 0, length: 1 },
     ])
     expect(song.arrangement.loop).toBeNull()
+  })
+
+  it('keeps slice regions and drops invalid ones', () => {
+    const song = createDefaultSong()
+    song.pads[0].region = { start: 0.123456, end: 0.5 }
+    const back = parseSong(songToJson(song))
+    expect(back.pads[0].region).toEqual({ start: 0.12346, end: 0.5 })
+    expect(back.pads[1].region).toBeNull()
+    const bad = parseSong(
+      '{"format":"easymusic-song","version":5,"pads":[{"id":"a","region":{"start":1,"end":0.5}},{"id":"b","region":{"start":"x"}}]}',
+    )
+    expect(bad.pads.map((p) => p.region)).toEqual([null, null])
   })
 })

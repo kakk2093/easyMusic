@@ -31,6 +31,8 @@ export interface Pad {
   solo: boolean
   /** Sends to the reverb / delay returns (taken before the drum bus). */
   sends: Sends
+  /** Play only this part of the sample, seconds (slicer). null = whole sample. */
+  region: { start: number; end: number } | null
 }
 
 /** A note of a synth track. Positions and lengths are in steps (sixteenth notes). */
@@ -99,7 +101,7 @@ export interface Arrangement {
 }
 
 export const SONG_FORMAT = 'easymusic-song'
-export const SONG_VERSION = 4
+export const SONG_VERSION = 5
 
 export interface Song {
   format: typeof SONG_FORMAT

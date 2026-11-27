@@ -4,7 +4,9 @@ import { swingOffset } from '../audio/mixTypes'
 import type { Song } from '../song/types'
 import { mixParamsFor } from '../song/mixParams'
 import { Store } from './store'
+import { Library } from './library'
 import { SampleLibrary } from './samples'
+import { Slicer } from './slicer'
 
 /**
  * Application singletons. Audio lives here, outside React: components only
@@ -13,6 +15,8 @@ import { SampleLibrary } from './samples'
 export const engine = new AudioEngine()
 export const store = new Store()
 export const samples = new SampleLibrary(engine, store)
+export const library = new Library()
+export const slicer = new Slicer(engine, store, samples)
 export const transport = new Transport(engine, () => {
   const s = store.getState()
   return { song: s.song, mode: s.playMode, patternId: s.currentPatternId }
@@ -45,8 +49,9 @@ syncEngine()
 store.subscribe(syncEngine)
 
 void samples.loadAll(store.getState().song, async () => null)
+void library.restore()
 
 if (import.meta.env.DEV) {
   // Handles for debugging and timing checks from the browser console.
-  Object.assign(window, { __easyMusic: { engine, store, samples, transport } })
+  Object.assign(window, { __easyMusic: { engine, store, samples, transport, library, slicer } })
 }

@@ -14,6 +14,8 @@ export interface VoiceParams {
   decay: number
   /** -1 .. 1 */
   pan: number
+  /** Part of the buffer to play, seconds; null = all. */
+  region?: { start: number; end: number } | null
 }
 
 export const dbToGain = (db: number) => (db <= -60 ? 0 : 10 ** (db / 20))
@@ -30,6 +32,7 @@ export class AudioEngine {
   private readonly buffers = new Map<string, AudioBuffer>()
   private readonly builtinCache = new Map<BuiltinDrum, AudioBuffer>()
   private readonly synths = new Map<string, SynthTrackNode>()
+  private preview: AudioBufferSourceNode | null = null
 
   constructor(ctx: BaseAudioContext = new AudioContext({ latencyHint: 'interactive' })) {
     this.ctx = ctx
@@ -117,19 +120,63 @@ export class AudioEngine {
       amp.disconnect()
       panner.disconnect()
     }
-    // start() must come before stop(), or the browser throws.
-    src.start(t)
+    // Region (slices): play part of the buffer. Fade the edges of a cut so it does not click.
+    const offset = Math.min(params.region?.start ?? 0, buffer.duration)
+    const regionEnd = Math.min(params.region?.end ?? buffer.duration, buffer.duration)
+    const regionDur = Math.max(0.001, regionEnd - offset)
+    const cutStart = offset > 0
+    const cutEnd = regionEnd < buffer.duration - 1e-6
 
-    const length = buffer.duration / rate
+    // start() must come before stop(), or the browser throws.
+    src.start(t, offset, regionDur)
+
+    const length = regionDur / rate
+    const attackEnd = t + (cutStart ? 0.002 : 0)
+    if (cutStart) {
+      amp.gain.setValueAtTime(0, t)
+      amp.gain.linearRampToValueAtTime(gainValue, attackEnd)
+    } else {
+      amp.gain.setValueAtTime(gainValue, t)
+    }
     if (params.decay < length) {
       // Hold briefly, then fade to silence over the decay time.
-      amp.gain.setValueAtTime(gainValue, t)
-      amp.gain.setValueAtTime(gainValue, t + params.decay * 0.1)
-      amp.gain.exponentialRampToValueAtTime(0.0001, t + params.decay)
+      amp.gain.setValueAtTime(gainValue, Math.max(attackEnd, t + params.decay * 0.1))
+      amp.gain.exponentialRampToValueAtTime(0.0001, Math.max(attackEnd + 0.001, t + params.decay))
       src.stop(t + params.decay + 0.01)
-    } else {
-      amp.gain.value = gainValue
+    } else if (cutEnd) {
+      const end = t + length
+      amp.gain.setValueAtTime(gainValue, Math.max(attackEnd, end - 0.004))
+      amp.gain.linearRampToValueAtTime(0, end)
     }
+  }
+
+  /** Play a buffer (or part of it) straight into the master, for previews. Stops the previous preview. */
+  previewBuffer(buffer: AudioBuffer, region?: { start: number; end: number } | null): void {
+    this.stopPreview()
+    void this.resume().then(() => {
+      const src = this.ctx.createBufferSource()
+      src.buffer = buffer
+      const gain = new GainNode(this.ctx, { gain: 0.8 })
+      src.connect(gain).connect(this.mixer.master.input)
+      const start = region?.start ?? 0
+      const dur = Math.max(0.001, (region?.end ?? buffer.duration) - start)
+      src.start(this.ctx.currentTime, start, dur)
+      src.onended = () => {
+        src.disconnect()
+        gain.disconnect()
+        if (this.preview === src) this.preview = null
+      }
+      this.preview = src
+    })
+  }
+
+  stopPreview(): void {
+    try {
+      this.preview?.stop()
+    } catch {
+      // already stopped
+    }
+    this.preview = null
   }
 
   // ---------- synth tracks ----------

@@ -4,6 +4,8 @@ import { currentProjectName, saveSong } from '../state/projectActions'
 import { LIMITS } from '../song/types'
 import { useAppState } from './hooks'
 import { ArrangementView } from './ArrangementView'
+import { LibraryPanel } from './LibraryPanel'
+import { SamplerView } from './SamplerView'
 import { MixerView } from './MixerView'
 import { PatternBar } from './PatternBar'
 import { PadStrip } from './PadStrip'
@@ -21,7 +23,8 @@ export function App() {
   const songKey = useAppState((s) => s.song.key)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [drumsOpen, setDrumsOpen] = useState(true)
-  const [view, setView] = useState<'pattern' | 'song' | 'mixer'>('pattern')
+  const [view, setView] = useState<'pattern' | 'song' | 'mixer' | 'sampler'>('pattern')
+  const [libraryOpen, setLibraryOpen] = useState(true)
   const selected = tracks.find((t) => t.id === selectedId) ?? tracks[0] ?? null
   const [message, setMessage] = useState('Click the grid to place hits, press Space to play.')
   const [projectName, setProjectName] = useState<string | null>(null)
@@ -82,8 +85,24 @@ export function App() {
         <button className={`tab${view === 'mixer' ? ' active' : ''}`} onClick={() => setView('mixer')}>
           Mixer
         </button>
+        <button className={`tab${view === 'sampler' ? ' active' : ''}`} onClick={() => setView('sampler')}>
+          Sampler
+        </button>
+        <button
+          className={`tab tab-right${libraryOpen ? ' active' : ''}`}
+          onClick={() => setLibraryOpen(!libraryOpen)}
+          title="Show / hide the sample library"
+        >
+          Library
+        </button>
       </nav>
-      {view === 'mixer' ? (
+      <div className="workspace">
+      {libraryOpen && <LibraryPanel onMessage={onMessage} onOpenSlicer={() => setView('sampler')} />}
+      {view === 'sampler' ? (
+        <main className="rack">
+          <SamplerView onMessage={onMessage} />
+        </main>
+      ) : view === 'mixer' ? (
         <main className="rack">
           <MixerView />
         </main>
@@ -156,6 +175,7 @@ export function App() {
         </div>
       </main>
       )}
+      </div>
       <footer className="status">
         <span>{message}</span>
         <span className="help">
