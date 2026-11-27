@@ -53,6 +53,12 @@ src/
     onsets.ts       # transient detection, equal slices, bars/tempo estimate (+ tests)
   music/
     scale.ts        # note names, scales, inScale / snapToScale, midiToFreq (+ tests)
+  helpers/          # step 6: pure, seeded, deterministic generators (+ helpers.test.ts)
+    random.ts       # seeded RNG
+    roles.ts        # pad role (kick, snare, hat…) from built-in id or name
+    theory.ts       # diatonic degrees, progressions, chord voicing, chordAt
+    drums.ts, bass.ts, chords.ts, variations.ts  # generators -> proposed rows / notes
+    draft.ts        # Draft type, diffs (add / remove / change), merge, applyDraft
   song/             # song model and files, no React
     types.ts        # Song / Pad / SynthTrack / Pattern / Note, value limits
     defaults.ts     # default song (8 built-in pads + groove + offbeat bass)
@@ -74,6 +80,7 @@ src/
     ArrangementView.tsx  # Song tab: timeline, clips, loop region; PatternBar.tsx chooses patterns
     LibraryPanel.tsx     # sample browser sidebar (drag source, LIBRARY_DRAG_TYPE)
     SamplerView.tsx, Waveform.tsx  # Sampler tab: slicer with markers, resample
+    HelpersPanel.tsx     # helpers UI + draft bar; ghosts drawn in StepGrid / PianoRoll
     Fader.tsx, faderScale.ts, meters.ts  # fader taper, rAF meter loop writing to the DOM
 docs/song-format.md # song.json format — update it whenever the format changes
 ```
@@ -124,6 +131,13 @@ docs/song-format.md # song.json format — update it whenever the format changes
   start HTML5 drags).
 - Resample renders exactly one pattern pass (`renderPattern`, no tail) through the
   full mix; `isolate()` mutes everything except the chosen source.
+- Helpers never edit the song directly. They produce a `Draft` (proposed full
+  rows / note lists for one pattern) stored in `AppState.draft` (not saved).
+  Accept all = `applyDraft`; clicking an outline takes one hit / note. "Add to
+  mine" merges (author's notes always kept); "Replace" proposes the whole part and
+  the diff marks what it would remove. "Listen with draft" makes the transport play
+  `store.previewPattern()`; the real song is untouched. Generators are pure and
+  seeded: same settings + seed = same draft; "Another" = seed + 1.
 - Swing lives in the scheduler: odd steps get `swing * stepDuration` added to their
   time; the grid anchor is untouched. `transport.log[].time` includes swing.
 - Reverb IR is generated (seeded noise, exp decay) and normalized to unit energy
@@ -144,5 +158,5 @@ docs/song-format.md # song.json format — update it whenever the format changes
 3. Mixer, effects, sidechain, swing — done.
 4. Pattern arrangement on a timeline, WAV export — done.
 5. Slicer, resample, sample library — done.
-6. Helpers (genre drums, bass, chords, variations) — drafts beside the author's notes.
+6. Helpers (genre drums, bass, chords, variations) — drafts beside the author's notes — done.
 7. Optional Python AI service: CLAP sample search, Demucs stem separation, loop generation.

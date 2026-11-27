@@ -1478,3 +1478,91 @@ select {
   border: 5px solid transparent;
   border-top-color: #fff;
 }
+
+/* ---------- helpers & drafts ---------- */
+
+.helpers {
+  margin-bottom: 12px;
+}
+.helper-tabs {
+  margin-bottom: 4px;
+}
+.draft-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px dashed #6fd3ff;
+  background: #16222b;
+}
+.draft-label {
+  font-size: 12px;
+}
+.draft-count {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.draft-count.add {
+  color: #6fd3ff;
+}
+.draft-count.remove {
+  color: var(--mute);
+}
+.draft-count.change {
+  color: var(--solo);
+}
+.step.ghost-add {
+  outline: 2px dashed #6fd3ff;
+  outline-offset: -3px;
+}
+.ghost-fill {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 3px;
+  background: #6fd3ff40;
+  pointer-events: none;
+}
+.step.ghost-remove::after {
+  content: '×';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mute);
+  font-weight: 700;
+  font-size: 18px;
+  pointer-events: none;
+}
+.step.ghost-change {
+  outline: 2px dashed var(--solo);
+  outline-offset: -3px;
+}
+.ghost-line {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 2px;
+  background: var(--solo);
+  pointer-events: none;
+}
+.pr-ghost {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px dashed #6fd3ff;
+  background: #6fd3ff26;
+  border-radius: 3px;
+  pointer-events: none;
+}
+.pr-note.ghost-remove {
+  box-shadow: 0 0 0 2px var(--mute);
+  opacity: 0.5 !important;
+}
+.pr-note.ghost-change {
+  box-shadow: 0 0 0 2px var(--solo);
+}

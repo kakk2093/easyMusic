@@ -1,11 +1,14 @@
 import { useRef } from 'react'
 import { store } from '../state/app'
+import { cellDiff } from '../helpers/draft'
 import { DEFAULT_VELOCITY, type Pad, type Pattern } from '../song/types'
 import { usePlayhead } from './hooks'
 
 interface StepGridProps {
   pads: Pad[]
   pattern: Pattern
+  /** Helper draft rows for this pattern (shown as outlines). */
+  draft?: Record<string, number[]>
 }
 
 type DragMode = 'paint' | 'erase' | 'pending' | 'velocity'
@@ -38,7 +41,7 @@ function cellAt(x: number, y: number): { padId: string; step: number } | null {
  * - drag a hit up/down: change its velocity
  * - right click / right drag: remove
  */
-export function StepGrid({ pads, pattern }: StepGridProps) {
+export function StepGrid({ pads, pattern, draft }: StepGridProps) {
   const playhead = usePlayhead()
   const drag = useRef<DragState | null>(null)
 
@@ -62,7 +65,9 @@ export function StepGrid({ pads, pattern }: StepGridProps) {
       store.setStep(cell.padId, cell.step, 0)
     } else if (v === 0) {
       drag.current = { ...base, mode: 'paint' }
-      store.setStep(cell.padId, cell.step, DEFAULT_VELOCITY)
+      // Clicking a draft outline takes that hit with the draft's velocity.
+      const ghost = draft?.[cell.padId]?.[cell.step] ?? 0
+      store.setStep(cell.padId, cell.step, ghost > 0 ? ghost : DEFAULT_VELOCITY)
     } else {
       // Undecided until the mouse moves: up/down = velocity, sideways = erase, no move = remove.
       drag.current = { ...base, mode: 'pending' }
@@ -129,15 +134,27 @@ export function StepGrid({ pads, pattern }: StepGridProps) {
             {Array.from({ length: pattern.length }, (_, i) => {
               const v = row[i] ?? 0
               const group = Math.floor(i / 4) % 2 === 0 ? 'even' : 'odd'
+              const proposed = draft?.[pad.id]?.[i]
+              const diff = proposed === undefined ? null : cellDiff(v, proposed)
               return (
                 <div
                   key={i}
                   data-pad={pad.id}
                   data-step={i}
-                  className={`step ${group}${v > 0 ? ' on' : ''}${i === playhead ? ' now' : ''}`}
-                  title={v > 0 ? `Velocity ${Math.round(v * 100)}%` : undefined}
+                  className={`step ${group}${v > 0 ? ' on' : ''}${i === playhead ? ' now' : ''}${diff ? ` ghost-${diff}` : ''}`}
+                  title={
+                    diff === 'add'
+                      ? `Draft: ${Math.round(proposed! * 100)}% — click to take it`
+                      : diff === 'remove'
+                        ? 'The draft would remove this hit'
+                        : v > 0
+                          ? `Velocity ${Math.round(v * 100)}%`
+                          : undefined
+                  }
                 >
                   {v > 0 && <div className="step-fill" style={{ height: `${Math.round(v * 100)}%` }} />}
+                  {diff === 'add' && <div className="ghost-fill" style={{ height: `${Math.round(proposed! * 100)}%` }} />}
+                  {diff === 'change' && <div className="ghost-line" style={{ bottom: `${Math.round(proposed! * 100)}%` }} />}
                 </div>
               )
             })}

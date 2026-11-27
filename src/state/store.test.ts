@@ -70,4 +70,25 @@ describe('Store', () => {
     store.setLoop({ start: 16, end: 16 })
     expect(store.getState().song.arrangement.loop).toBeNull()
   })
+
+  it('keeps a draft apart until it is accepted, and previews it on request', () => {
+    const store = new Store()
+    const p = store.currentPattern()
+    const row = p.steps.snare.map((_, i) => (i === 4 ? 0.9 : 0))
+    store.setDraft({ label: 'x', patternId: p.id, steps: { snare: row }, notes: {} })
+    expect(store.currentPattern().steps.snare[4]).toBe(0)
+    expect(store.previewPattern(store.currentPattern()).steps.snare[4]).toBe(0)
+    store.setDraftPreview(true)
+    expect(store.previewPattern(store.currentPattern()).steps.snare[4]).toBe(0.9)
+    store.acceptDraft()
+    expect(store.currentPattern().steps.snare[4]).toBe(0.9)
+    expect(store.getState().draft).toBeNull()
+  })
+
+  it('drops a draft when the pattern length changes', () => {
+    const store = new Store()
+    store.setDraft({ label: 'x', patternId: store.currentPattern().id, steps: {}, notes: {} })
+    store.setPatternLength(32)
+    expect(store.getState().draft).toBeNull()
+  })
 })

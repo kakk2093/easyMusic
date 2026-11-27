@@ -2,6 +2,7 @@ import { SWING_LIMITS, makeEffect, type Effect, type EffectType } from '../audio
 import { presetCopy, type SynthParams } from '../audio/synthParams'
 import type { SongKey } from '../music/scale'
 import type { PlayMode } from '../audio/transport'
+import { applyDraft, type Draft } from '../helpers/draft'
 import {
   createDefaultSong,
   emptySteps,
@@ -37,6 +38,10 @@ export interface AppState {
   /** Pattern open in the drum rack / piano roll (and looped in Pattern mode). Not saved. */
   currentPatternId: string
   playMode: PlayMode
+  /** A helper's proposal, shown next to the author's notes. Not saved. */
+  draft: Draft | null
+  /** Play the pattern as if the draft were accepted. */
+  draftPreview: boolean
 }
 
 type Listener = () => void
@@ -50,7 +55,14 @@ export class Store {
   private readonly listeners = new Set<Listener>()
 
   constructor(song: Song = createDefaultSong()) {
-    this.state = { song, samples: {}, currentPatternId: song.patterns[0].id, playMode: 'pattern' }
+    this.state = {
+      song,
+      samples: {},
+      currentPatternId: song.patterns[0].id,
+      playMode: 'pattern',
+      draft: null,
+      draftPreview: false,
+    }
   }
 
   getState = (): AppState => this.state
@@ -70,7 +82,34 @@ export class Store {
   }
 
   replaceSong(song: Song): void {
-    this.set({ ...this.state, song, samples: {}, currentPatternId: song.patterns[0].id })
+    this.set({ ...this.state, song, samples: {}, currentPatternId: song.patterns[0].id, draft: null })
+  }
+
+  // ---------- helper drafts ----------
+
+  setDraft(draft: Draft | null): void {
+    this.set({ ...this.state, draft })
+  }
+
+  setDraftPreview(on: boolean): void {
+    this.set({ ...this.state, draftPreview: on })
+  }
+
+  /** Accept the whole draft into its pattern. */
+  acceptDraft(): void {
+    const d = this.state.draft
+    if (!d) return
+    this.set({
+      ...this.state,
+      song: { ...this.state.song, patterns: this.state.song.patterns.map((p) => (p.id === d.patternId ? applyDraft(p, d) : p)) },
+      draft: null,
+    })
+  }
+
+  /** The pattern with the draft applied, for "listen with draft". */
+  previewPattern(pattern: Pattern): Pattern {
+    const d = this.state.draft
+    return d && this.state.draftPreview && d.patternId === pattern.id ? applyDraft(pattern, d) : pattern
   }
 
   /** The pattern being edited. */
@@ -299,6 +338,9 @@ export class Store {
       )
       return { ...p, length: len, steps, notes }
     })
+    // A draft made for the old length no longer fits.
+    const d = this.state.draft
+    if (d && d.patternId === this.currentPattern().id) this.setDraft(null)
   }
 
   // ---------- synth tracks ----------

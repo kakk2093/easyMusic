@@ -7,6 +7,7 @@ import { ArrangementView } from './ArrangementView'
 import { LibraryPanel } from './LibraryPanel'
 import { SamplerView } from './SamplerView'
 import { MixerView } from './MixerView'
+import { HelpersPanel } from './HelpersPanel'
 import { PatternBar } from './PatternBar'
 import { PadStrip } from './PadStrip'
 import { PianoRoll } from './PianoRoll'
@@ -21,6 +22,7 @@ export function App() {
   const sampleStatus = useAppState((s) => s.samples)
   const tracks = useAppState((s) => s.song.tracks)
   const songKey = useAppState((s) => s.song.key)
+  const draft = useAppState((s) => s.draft)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [drumsOpen, setDrumsOpen] = useState(true)
   const [view, setView] = useState<'pattern' | 'song' | 'mixer' | 'sampler'>('pattern')
@@ -113,6 +115,7 @@ export function App() {
       ) : (
       <main className="rack">
         <PatternBar />
+        <HelpersPanel onMessage={onMessage} onSelectTrack={setSelectedId} />
         <div className="rack-title">
           <button className="collapse" onClick={() => setDrumsOpen(!drumsOpen)} title="Show / hide">
             {drumsOpen ? '▾' : '▸'} Drum rack
@@ -148,7 +151,9 @@ export function App() {
               + Add pad
             </button>
           </div>
-          {pattern && <StepGrid pads={pads} pattern={pattern} />}
+          {pattern && (
+            <StepGrid pads={pads} pattern={pattern} draft={draft?.patternId === pattern.id ? draft.steps : undefined} />
+          )}
         </div>
         )}
 
@@ -166,7 +171,12 @@ export function App() {
           />
           {selected && pattern ? (
             <div className="synth-editor">
-              <PianoRoll track={selected} pattern={pattern} songKey={songKey} />
+              <PianoRoll
+                track={selected}
+                pattern={pattern}
+                songKey={songKey}
+                draft={draft?.patternId === pattern.id ? draft.notes[selected.id] : undefined}
+              />
               <SynthPanel track={selected} />
             </div>
           ) : (

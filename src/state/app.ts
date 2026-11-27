@@ -17,9 +17,20 @@ export const store = new Store()
 export const samples = new SampleLibrary(engine, store)
 export const library = new Library()
 export const slicer = new Slicer(engine, store, samples)
+/** Song as played: with "listen with draft" on, the draft's pattern sounds as if accepted. */
+let previewCache: { song: Song; draft: unknown; on: boolean; out: Song } | null = null
+function playedSong(): Song {
+  const s = store.getState()
+  if (!s.draft || !s.draftPreview) return s.song
+  if (previewCache && previewCache.song === s.song && previewCache.draft === s.draft && previewCache.on) return previewCache.out
+  const out = { ...s.song, patterns: s.song.patterns.map((p) => store.previewPattern(p)) }
+  previewCache = { song: s.song, draft: s.draft, on: true, out }
+  return out
+}
+
 export const transport = new Transport(engine, () => {
   const s = store.getState()
-  return { song: s.song, mode: s.playMode, patternId: s.currentPatternId }
+  return { song: playedSong(), mode: s.playMode, patternId: s.currentPatternId }
 })
 
 // Keep the engine in sync with the store.

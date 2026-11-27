@@ -13,6 +13,7 @@ import {
   type ScaleName,
   type SongKey,
 } from '../music/scale'
+import { diffNotes } from '../helpers/draft'
 import { DEFAULT_VELOCITY, type Note, type Pattern, type SynthTrack } from '../song/types'
 import { usePlayhead } from './hooks'
 
@@ -20,6 +21,8 @@ interface PianoRollProps {
   track: SynthTrack
   pattern: Pattern
   songKey: SongKey
+  /** Helper draft notes for this track and pattern (shown as outlines). */
+  draft?: Note[]
 }
 
 const ROW_H = 15
@@ -65,7 +68,7 @@ function currentNotes(trackId: string): Note[] {
  * Rows of the song key are highlighted; "Snap to key" keeps new and moved notes in the key,
  * "Key only" hides the other rows.
  */
-export function PianoRoll({ track, pattern, songKey }: PianoRollProps) {
+export function PianoRoll({ track, pattern, songKey, draft }: PianoRollProps) {
   const playhead = usePlayhead()
   const [snap, setSnap] = useState(true)
   const [fold, setFold] = useState(false)
@@ -77,16 +80,17 @@ export function PianoRoll({ track, pattern, songKey }: PianoRollProps) {
   const velDrag = useRef(false)
 
   const notes = useMemo(() => pattern.notes[track.id] ?? [], [pattern, track.id])
+  const ghost = useMemo(() => (draft ? diffNotes(notes, draft) : null), [draft, notes])
   const length = pattern.length
   const sw = gridWidth / length
 
   // Visible rows, top = highest pitch. In "key only" mode keep rows that hold notes, too.
   const rows = useMemo(() => {
-    const used = new Set(notes.map((n) => n.pitch))
+    const used = new Set([...notes, ...(ghost?.added ?? [])].map((n) => n.pitch))
     const out: number[] = []
     for (let p = HIGH; p >= LOW; p--) if (!fold || inScale(p, songKey) || used.has(p)) out.push(p)
     return out
-  }, [fold, songKey, notes])
+  }, [fold, songKey, notes, ghost])
   const rowOf = useMemo(() => new Map(rows.map((p, i) => [p, i])), [rows])
 
   useLayoutEffect(() => {
@@ -168,6 +172,13 @@ export function PianoRoll({ track, pattern, songKey }: PianoRollProps) {
       const n = currentNotes(track.id)[h.index]
       drag.current = { ...base, mode: h.edge ? 'resize' : 'move', index: h.index, grab: stepF - n.start }
       preview(n.pitch, n.velocity)
+      return
+    }
+    // Clicking a draft outline takes that note as the draft wrote it.
+    const g = ghost?.added.find((n) => n.pitch === pitch && stepF >= n.start && stepF < n.start + n.length)
+    if (g) {
+      store.setNotes(track.id, [...currentNotes(track.id), g])
+      preview(g.pitch, g.velocity)
       return
     }
     const p = snapPitch(pitch)
@@ -329,6 +340,22 @@ export function PianoRoll({ track, pattern, songKey }: PianoRollProps) {
             ))}
             <div className="pr-lines" />
             {playhead >= 0 && <div className="pr-playhead" style={{ left: playhead * sw }} />}
+            {ghost?.added.map((n, i) => {
+              const row = rowOf.get(n.pitch)
+              if (row === undefined) return null
+              return (
+                <div
+                  key={`g${i}`}
+                  className="pr-ghost"
+                  style={{
+                    left: n.start * sw + 1,
+                    top: row * ROW_H + 1,
+                    width: Math.max(4, n.length * sw - 2),
+                    height: ROW_H - 2,
+                  }}
+                />
+              )
+            })}
             {notes.map((n, i) => {
               const row = rowOf.get(n.pitch)
               if (row === undefined) return null
@@ -337,7 +364,7 @@ export function PianoRoll({ track, pattern, songKey }: PianoRollProps) {
                   key={i}
                   className={`pr-note${inScale(n.pitch, songKey) ? '' : ' out'}${
                     playhead >= n.start && playhead < n.start + n.length ? ' playing' : ''
-                  }`}
+                  }${ghost?.removed.has(i) ? ' ghost-remove' : ghost?.changed.has(i) ? ' ghost-change' : ''}`}
                   style={{
                     left: n.start * sw + 1,
                     top: row * ROW_H + 1,
