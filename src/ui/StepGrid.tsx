@@ -114,8 +114,11 @@ export function StepGrid({ pads, pattern }: StepGridProps) {
     >
       <div className="step-row step-header">
         {Array.from({ length: pattern.length }, (_, i) => (
-          <div key={i} className={`step-num${i % 4 === 0 ? ' beat' : ''}${i === playhead ? ' now' : ''}`}>
-            {i % 4 === 0 ? i / 4 + 1 : '·'}
+          <div
+            key={i}
+            className={`step-num${i % 4 === 0 ? ' beat' : ''}${i % 16 === 0 ? ' bar' : ''}${i === playhead ? ' now' : ''}`}
+          >
+            {i % 16 === 0 ? `${i / 16 + 1}` : i % 4 === 0 ? `.${(i % 16) / 4 + 1}` : '·'}
           </div>
         ))}
       </div>

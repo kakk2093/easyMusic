@@ -68,8 +68,8 @@ function Position() {
   const step = usePlayhead()
   const s = Math.max(step, 0)
   return (
-    <div className="position" title="Beat . step">
-      {step < 0 ? '1.1' : `${Math.floor(s / 4) + 1}.${(s % 4) + 1}`}
+    <div className="position" title="Bar . beat . step">
+      {`${Math.floor(s / 16) + 1}.${Math.floor((s % 16) / 4) + 1}.${(s % 4) + 1}`}
     </div>
   )
 }
@@ -108,8 +108,16 @@ export function TransportBar({ onMessage, projectName, onProjectChange }: Transp
         </button>
         <BpmField />
         <Position />
-        <div className="pattern-len" title="Pattern length">
-          {length} steps
+        <div className="seg" title="Pattern length (growing repeats the pattern, shrinking cuts the end)">
+          {LIMITS.patternLengths.map((len) => (
+            <button
+              key={len}
+              className={`seg-btn${len === length ? ' active' : ''}`}
+              onClick={() => store.setPatternLength(len)}
+            >
+              {len / 16} bar{len > 16 ? 's' : ''}
+            </button>
+          ))}
         </div>
       </div>
       <div className="transport-group">
@@ -122,9 +130,6 @@ export function TransportBar({ onMessage, projectName, onProjectChange }: Transp
           format={(v) => (v <= LIMITS.volume.min ? '-∞ dB' : `${v.toFixed(1)} dB`)}
           onChange={(v) => store.setMasterVolume(v)}
         />
-        <button className="btn" title="Remove all hits" onClick={() => store.clearPattern()}>
-          Clear
-        </button>
       </div>
       <div className="transport-group file-group">
         <span className="project-name" title="Project folder">

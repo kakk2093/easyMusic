@@ -1,8 +1,13 @@
 import { BUILTIN_DRUMS, BUILTIN_LABELS } from '../audio/drumSynth'
-import { SONG_FORMAT, SONG_VERSION, type Pad, type SampleRef, type Song } from './types'
+import { presetCopy } from '../audio/synthParams'
+import { SONG_FORMAT, SONG_VERSION, type Note, type Pad, type SampleRef, type Song, type SynthTrack } from './types'
 
 export function makePad(id: string, name: string, sample: SampleRef): Pad {
   return { id, name, sample, volume: -3, pitch: 0, decay: 4, pan: 0, mute: false, solo: false }
+}
+
+export function makeTrack(id: string, name: string, presetName: string): SynthTrack {
+  return { id, name, synth: presetCopy(presetName), volume: -6, pan: 0, mute: false, solo: false }
 }
 
 export function emptySteps(length: number): number[] {
@@ -14,7 +19,10 @@ function parseRow(s: string): number[] {
   return [...s].map((c) => (c === 'X' ? 1 : c === 'x' ? 0.8 : c === 'o' ? 0.5 : 0))
 }
 
-/** New song: the eight built-in drums and a simple house groove, so Play sounds right away. */
+/**
+ * New song: the eight built-in drums with a simple house groove and an
+ * offbeat bass in A minor, so Play sounds right away.
+ */
 export function createDefaultSong(): Song {
   const pads = BUILTIN_DRUMS.map((name) => makePad(name, BUILTIN_LABELS[name], { builtin: name }))
   const groove: Record<string, string> = {
@@ -25,20 +33,41 @@ export function createDefaultSong(): Song {
   }
   const steps: Record<string, number[]> = {}
   for (const pad of pads) steps[pad.id] = groove[pad.id] ? parseRow(groove[pad.id]) : emptySteps(16)
+
+  const bass = makeTrack('bass', 'Bass', 'House Bass')
+  // A1, A1, A1, C2 on the offbeats.
+  const bassNotes: Note[] = [2, 6, 10, 14].map((start, i) => ({
+    start,
+    length: 2,
+    pitch: i === 3 ? 36 : 33,
+    velocity: 0.8,
+  }))
+
   return {
     format: SONG_FORMAT,
     version: SONG_VERSION,
     bpm: 124,
+    key: { root: 'A', scale: 'minor' },
     pads,
-    patterns: [{ id: 'main', name: 'Pattern 1', length: 16, steps }],
+    tracks: [bass],
+    patterns: [{ id: 'main', name: 'Pattern 1', length: 16, steps, notes: { [bass.id]: bassNotes } }],
+  }
+}
+
+function uniqueId(used: Iterable<string>, prefix: string): string {
+  const set = new Set(used)
+  for (let i = 1; ; i++) {
+    const id = `${prefix}${i}`
+    if (!set.has(id)) return id
   }
 }
 
 /** Unique pad id not used in the song yet. */
 export function newPadId(song: Song): string {
-  const used = new Set(song.pads.map((p) => p.id))
-  for (let i = 1; ; i++) {
-    const id = `pad${i}`
-    if (!used.has(id)) return id
-  }
+  return uniqueId([...song.pads.map((p) => p.id), ...song.tracks.map((t) => t.id)], 'pad')
+}
+
+/** Unique synth track id (pads and tracks share one id space to keep json keys unambiguous). */
+export function newTrackId(song: Song): string {
+  return uniqueId([...song.pads.map((p) => p.id), ...song.tracks.map((t) => t.id)], 'synth')
 }

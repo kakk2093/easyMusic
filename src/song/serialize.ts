@@ -1,4 +1,16 @@
-import { LIMITS, SONG_FORMAT, SONG_VERSION, type Pad, type Pattern, type SampleRef, type Song } from './types'
+import { sanitizeSynthParams, type SynthParams } from '../audio/synthParams'
+import { isNoteName, isScaleName, type SongKey } from '../music/scale'
+import {
+  LIMITS,
+  SONG_FORMAT,
+  SONG_VERSION,
+  type Note,
+  type Pad,
+  type Pattern,
+  type SampleRef,
+  type Song,
+  type SynthTrack,
+} from './types'
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
 const round = (v: number, digits: number) => {
@@ -6,15 +18,21 @@ const round = (v: number, digits: number) => {
   return Math.round(v * k) / k
 }
 
-/** Serialize a song to pretty, diff-friendly JSON (the steps of one pad on one line). */
+/** Small object with only primitive values, as pretty-printed by JSON.stringify. */
+const FLAT_OBJECT = /\{\n((?:[ \t]*"[^"\\\n]*": (?:"[^"\\\n]*"|-?[\d.eE+-]+|true|false|null),?\n){1,6})[ \t]*\}/g
+
+/**
+ * Serialize a song to pretty, diff-friendly JSON: one line per step row,
+ * per note and per small settings object.
+ */
 export function songToJson(song: Song): string {
   const json = JSON.stringify(normalizeSong(song), null, 2)
   return (
     json
       // Plain number arrays (step rows) on a single line.
       .replace(/\[\s*(-?[\d.]+(?:,\s*-?[\d.]+)*)\s*\]/g, (_m, inner: string) => `[${inner.split(/,\s*/).join(', ')}]`)
-      // Single-key sample objects on a single line: { "builtin": "kick" }.
-      .replace(/\{\s*("(?:builtin|file|url)": "(?:[^"\\]|\\.)*")\s*\}/g, '{ $1 }') + '\n'
+      // Small flat objects (notes, envelopes, samples, key) on a single line.
+      .replace(FLAT_OBJECT, (_m, body: string) => `{ ${body.trim().split(/,?\n\s*/).join(', ')} }`) + '\n'
   )
 }
 
@@ -47,14 +65,19 @@ function parseSample(v: unknown, where: string): SampleRef {
   fail(`${where}: "sample" needs one of "builtin", "file" or "url"`)
 }
 
+function requireId(o: Record<string, unknown>, where: string): string {
+  if (typeof o.id !== 'string' || !o.id) fail(`${where}: "id" must be a non-empty string`)
+  return o.id
+}
+
 function parsePad(v: unknown, index: number): Pad {
   const where = `pads[${index}]`
   if (!v || typeof v !== 'object') fail(`${where} must be an object`)
   const o = v as Record<string, unknown>
-  if (typeof o.id !== 'string' || !o.id) fail(`${where}: "id" must be a non-empty string`)
+  const id = requireId(o, where)
   return {
-    id: o.id,
-    name: typeof o.name === 'string' ? o.name : o.id,
+    id,
+    name: typeof o.name === 'string' ? o.name : id,
     sample: parseSample(o.sample, where),
     volume: num(o.volume, 0, LIMITS.volume.min, LIMITS.volume.max),
     pitch: num(o.pitch, 0, LIMITS.pitch.min, LIMITS.pitch.max),
@@ -65,27 +88,78 @@ function parsePad(v: unknown, index: number): Pad {
   }
 }
 
-function parsePattern(v: unknown, index: number, padIds: string[]): Pattern {
+function parseTrack(v: unknown, index: number): SynthTrack {
+  const where = `tracks[${index}]`
+  if (!v || typeof v !== 'object') fail(`${where} must be an object`)
+  const o = v as Record<string, unknown>
+  const id = requireId(o, where)
+  return {
+    id,
+    name: typeof o.name === 'string' ? o.name : id,
+    synth: sanitizeSynthParams(o.synth),
+    volume: num(o.volume, -6, LIMITS.volume.min, LIMITS.volume.max),
+    pan: num(o.pan, 0, LIMITS.pan.min, LIMITS.pan.max),
+    mute: o.mute === true,
+    solo: o.solo === true,
+  }
+}
+
+function parseNotes(v: unknown, length: number): Note[] {
+  if (!Array.isArray(v)) return []
+  const out: Note[] = []
+  for (const raw of v) {
+    if (!raw || typeof raw !== 'object') continue
+    const o = raw as Record<string, unknown>
+    if (typeof o.start !== 'number' || typeof o.pitch !== 'number') continue
+    const start = Math.round(clamp(o.start, 0, length - 1))
+    out.push({
+      start,
+      length: Math.round(num(o.length, 1, 1, length - start)),
+      pitch: Math.round(clamp(o.pitch, LIMITS.midi.min, LIMITS.midi.max)),
+      velocity: num(o.velocity, 0.8, 0.01, 1),
+    })
+  }
+  return out
+}
+
+function parsePattern(v: unknown, index: number, padIds: string[], trackIds: string[]): Pattern {
   const where = `patterns[${index}]`
   if (!v || typeof v !== 'object') fail(`${where} must be an object`)
   const o = v as Record<string, unknown>
   const length =
-    typeof o.length === 'number' && Number.isInteger(o.length) && o.length > 0 && o.length <= 64 ? o.length : 16
+    typeof o.length === 'number' && Number.isInteger(o.length) && o.length > 0 && o.length <= LIMITS.maxPatternLength
+      ? o.length
+      : 16
   const rawSteps = o.steps && typeof o.steps === 'object' ? (o.steps as Record<string, unknown>) : {}
   const steps: Record<string, number[]> = {}
   for (const id of padIds) {
     const row = Array.isArray(rawSteps[id]) ? (rawSteps[id] as unknown[]) : []
     steps[id] = Array.from({ length }, (_, i) => num(row[i], 0, 0, 1))
   }
+  const rawNotes = o.notes && typeof o.notes === 'object' ? (o.notes as Record<string, unknown>) : {}
+  const notes: Record<string, Note[]> = {}
+  for (const id of trackIds) notes[id] = parseNotes(rawNotes[id], length)
   return {
     id: typeof o.id === 'string' ? o.id : `pattern${index + 1}`,
     name: typeof o.name === 'string' ? o.name : `Pattern ${index + 1}`,
     length,
     steps,
+    notes,
   }
 }
 
-/** Parse and validate song.json text. Throws SongParseError with a readable message. */
+function parseKey(v: unknown): SongKey {
+  const o = v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
+  return {
+    root: isNoteName(o.root) ? o.root : 'A',
+    scale: isScaleName(o.scale) ? o.scale : 'minor',
+  }
+}
+
+/**
+ * Parse and validate song.json text. Throws SongParseError with a readable message.
+ * Reads every version up to SONG_VERSION (v1 had no key, tracks or notes).
+ */
 export function parseSong(text: string): Song {
   let data: unknown
   try {
@@ -101,28 +175,45 @@ export function parseSong(text: string): Song {
   }
   if (!Array.isArray(o.pads)) fail('"pads" must be an array')
   const pads = o.pads.slice(0, LIMITS.maxPads).map(parsePad)
+  const tracks = (Array.isArray(o.tracks) ? o.tracks : []).slice(0, LIMITS.maxTracks).map(parseTrack)
   const ids = new Set<string>()
-  for (const p of pads) {
-    if (ids.has(p.id)) fail(`Duplicate pad id "${p.id}"`)
-    ids.add(p.id)
+  for (const item of [...pads, ...tracks]) {
+    if (ids.has(item.id)) fail(`Duplicate pad/track id "${item.id}"`)
+    ids.add(item.id)
   }
   const padIds = pads.map((p) => p.id)
+  const trackIds = tracks.map((t) => t.id)
   const rawPatterns: unknown[] = Array.isArray(o.patterns) && o.patterns.length > 0 ? o.patterns : [{}]
   return {
     format: SONG_FORMAT,
     version: SONG_VERSION,
     bpm: num(o.bpm, 120, LIMITS.bpm.min, LIMITS.bpm.max),
+    key: parseKey(o.key),
     pads,
-    patterns: rawPatterns.map((p, i) => parsePattern(p, i, padIds)),
+    tracks,
+    patterns: rawPatterns.map((p, i) => parsePattern(p, i, padIds, trackIds)),
   }
 }
 
-/** Copy with rounded numbers and a fixed key order, so files diff nicely. */
+/** Round every number in the synth params to 3 decimals (keeps the file short). */
+function roundSynth(p: SynthParams): SynthParams {
+  const walk = (v: unknown): unknown => {
+    if (typeof v === 'number') return round(v, 3)
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
+    return v
+  }
+  return walk(p) as SynthParams
+}
+
+const byTimeThenPitch = (a: Note, b: Note) => a.start - b.start || a.pitch - b.pitch
+
+/** Copy with rounded numbers, sorted notes and a fixed key order, so files diff nicely. */
 export function normalizeSong(song: Song): Song {
   return {
     format: SONG_FORMAT,
     version: SONG_VERSION,
     bpm: round(song.bpm, 2),
+    key: { root: song.key.root, scale: song.key.scale },
     pads: song.pads.map((p) => ({
       id: p.id,
       name: p.name,
@@ -134,12 +225,32 @@ export function normalizeSong(song: Song): Song {
       mute: p.mute,
       solo: p.solo,
     })),
+    tracks: song.tracks.map((t) => ({
+      id: t.id,
+      name: t.name,
+      volume: round(t.volume, 1),
+      pan: round(t.pan, 2),
+      mute: t.mute,
+      solo: t.solo,
+      synth: roundSynth(t.synth),
+    })),
     patterns: song.patterns.map((pt) => ({
       id: pt.id,
       name: pt.name,
       length: pt.length,
       steps: Object.fromEntries(
         song.pads.map((p) => [p.id, Array.from({ length: pt.length }, (_, i) => round(pt.steps[p.id]?.[i] ?? 0, 2))]),
+      ),
+      notes: Object.fromEntries(
+        song.tracks.map((t) => [
+          t.id,
+          [...(pt.notes[t.id] ?? [])].sort(byTimeThenPitch).map((n) => ({
+            start: n.start,
+            length: n.length,
+            pitch: n.pitch,
+            velocity: round(n.velocity, 2),
+          })),
+        ]),
       ),
     })),
   }

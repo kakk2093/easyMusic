@@ -54,4 +54,61 @@ describe('song.json', () => {
     expect(isSafeRelativePath('C:/a.wav')).toBe(false)
     expect(isSafeRelativePath('/etc/a.wav')).toBe(false)
   })
+
+  it('writes notes and synth sections on one line each', () => {
+    const json = songToJson(createDefaultSong())
+    expect(json).toContain('{ "start": 2, "length": 2, "pitch": 33, "velocity": 0.8 }')
+    expect(json).toContain('"ampEnv": { "a": 0.003, "d": 0.25, "s": 0.5, "r": 0.06 }')
+    expect(json).toContain('"key": { "root": "A", "scale": "minor" }')
+  })
+
+  it('opens version 1 files (no key, tracks or notes)', () => {
+    const song = parseSong(
+      JSON.stringify({
+        format: 'easymusic-song',
+        version: 1,
+        bpm: 128,
+        pads: [{ id: 'kick', sample: { builtin: 'kick' } }],
+        patterns: [{ length: 16, steps: { kick: [1] } }],
+      }),
+    )
+    expect(song.version).toBe(2)
+    expect(song.key).toEqual({ root: 'A', scale: 'minor' })
+    expect(song.tracks).toEqual([])
+    expect(song.patterns[0].notes).toEqual({})
+  })
+
+  it('cleans up bad notes and synth values', () => {
+    const song = parseSong(
+      JSON.stringify({
+        format: 'easymusic-song',
+        version: 2,
+        key: { root: 'H', scale: 'weird' },
+        pads: [],
+        tracks: [{ id: 's', synth: { filter: { cutoff: 1e9, type: 'nope' }, osc1: { wave: 'noise', octave: 9 } } }],
+        patterns: [
+          {
+            length: 16,
+            notes: { s: [{ start: 15, length: 8, pitch: 200 }, { pitch: 60 }, { start: -3, length: 1, pitch: 60, velocity: 5 }] },
+          },
+        ],
+      }),
+    )
+    expect(song.key).toEqual({ root: 'A', scale: 'minor' })
+    const synth = song.tracks[0].synth
+    expect(synth.filter.cutoff).toBe(20000)
+    expect(synth.filter.type).toBe('lowpass')
+    expect(synth.osc1.wave).toBe('sawtooth')
+    expect(synth.osc1.octave).toBe(3)
+    expect(song.patterns[0].notes.s).toEqual([
+      { start: 15, length: 1, pitch: 127, velocity: 0.8 },
+      { start: 0, length: 1, pitch: 60, velocity: 1 },
+    ])
+  })
+
+  it('rejects a track id that clashes with a pad id', () => {
+    expect(() =>
+      parseSong('{"format":"easymusic-song","version":2,"pads":[{"id":"a"}],"tracks":[{"id":"a"}]}'),
+    ).toThrow(/Duplicate/)
+  })
 })

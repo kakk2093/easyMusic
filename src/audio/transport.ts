@@ -72,6 +72,7 @@ export class Transport {
   stop(): void {
     if (!this.isPlaying) return
     this.scheduler.stop()
+    this.engine.stopAllSynths()
     cancelAnimationFrame(this.rafId)
     this.queue = []
     this.current = -1
@@ -87,15 +88,27 @@ export class Transport {
     this.scheduler.setBpm(bpm)
   }
 
+  setLength(length: number): void {
+    this.scheduler.setLength(length)
+  }
+
   private onStep(step: number, time: number, absStep: number): void {
     const song = this.getSong()
     const pattern = song.patterns[0]
     if (pattern) {
-      const anySolo = song.pads.some((p) => p.solo)
+      const anySolo = song.pads.some((p) => p.solo) || song.tracks.some((t) => t.solo)
       for (const pad of song.pads) {
         if (pad.mute || (anySolo && !pad.solo)) continue
         const velocity = pattern.steps[pad.id]?.[step] ?? 0
         if (velocity > 0) this.engine.playVoice(pad, time, velocity)
+      }
+      const stepDuration = this.scheduler.stepDuration
+      for (const track of song.tracks) {
+        if (track.mute || (anySolo && !track.solo)) continue
+        for (const note of pattern.notes[track.id] ?? []) {
+          if (note.start !== step) continue
+          this.engine.playSynthNote(track.id, track.synth, note.pitch, time, note.length * stepDuration, note.velocity)
+        }
       }
     }
     this.queue.push({ step, time })

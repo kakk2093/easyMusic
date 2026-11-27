@@ -1,3 +1,6 @@
+import type { SynthParams } from '../audio/synthParams'
+import type { SongKey } from '../music/scale'
+
 /**
  * In-memory song model. It mirrors song.json one-to-one (see docs/song-format.md),
  * so saving is just JSON.stringify of a normalized copy.
@@ -27,6 +30,28 @@ export interface Pad {
   solo: boolean
 }
 
+/** A note of a synth track. Positions and lengths are in steps (sixteenth notes). */
+export interface Note {
+  start: number
+  length: number
+  /** MIDI pitch, 60 = C4. */
+  pitch: number
+  /** 0.01 .. 1 */
+  velocity: number
+}
+
+/** An instrument track played from the piano roll. */
+export interface SynthTrack {
+  id: string
+  name: string
+  synth: SynthParams
+  /** dB, -60 .. +6 */
+  volume: number
+  pan: number
+  mute: boolean
+  solo: boolean
+}
+
 export interface Pattern {
   id: string
   name: string
@@ -34,16 +59,21 @@ export interface Pattern {
   length: number
   /** Pad id -> velocity per step, 0 = no hit, otherwise 0.01 .. 1. */
   steps: Record<string, number[]>
+  /** Synth track id -> notes. */
+  notes: Record<string, Note[]>
 }
 
 export const SONG_FORMAT = 'easymusic-song'
-export const SONG_VERSION = 1
+export const SONG_VERSION = 2
 
 export interface Song {
   format: typeof SONG_FORMAT
   version: typeof SONG_VERSION
   bpm: number
+  /** Key of the song; the piano roll highlights and snaps to it. */
+  key: SongKey
   pads: Pad[]
+  tracks: SynthTrack[]
   patterns: Pattern[]
 }
 
@@ -54,6 +84,12 @@ export const LIMITS = {
   decay: { min: 0.01, max: 4 },
   pan: { min: -1, max: 1 },
   maxPads: 16,
+  maxTracks: 8,
+  /** Allowed pattern lengths in the UI (1, 2, 4 bars). */
+  patternLengths: [16, 32, 64],
+  maxPatternLength: 64,
+  /** MIDI note range of the piano roll. */
+  midi: { min: 0, max: 127 },
 } as const
 
 export const DEFAULT_VELOCITY = 0.8

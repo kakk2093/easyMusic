@@ -4,16 +4,24 @@ import { currentProjectName, saveSong } from '../state/projectActions'
 import { LIMITS } from '../song/types'
 import { useAppState } from './hooks'
 import { PadStrip } from './PadStrip'
+import { PianoRoll } from './PianoRoll'
 import { StepGrid } from './StepGrid'
+import { SynthPanel } from './SynthPanel'
+import { SynthTracks } from './SynthTracks'
 import { TransportBar } from './TransportBar'
 
 export function App() {
   const pads = useAppState((s) => s.song.pads)
   const pattern = useAppState((s) => s.song.patterns[0])
   const sampleStatus = useAppState((s) => s.samples)
+  const tracks = useAppState((s) => s.song.tracks)
+  const songKey = useAppState((s) => s.song.key)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [drumsOpen, setDrumsOpen] = useState(true)
+  const selected = tracks.find((t) => t.id === selectedId) ?? tracks[0] ?? null
   const [message, setMessage] = useState('Click the grid to place hits, press Space to play.')
   const [projectName, setProjectName] = useState<string | null>(null)
-  const anySolo = pads.some((p) => p.solo)
+  const anySolo = pads.some((p) => p.solo) || tracks.some((t) => t.solo)
 
   const onMessage = useCallback((msg: string) => setMessage(msg), [])
   const onProjectChange = useCallback(() => setProjectName(currentProjectName()), [])
@@ -62,9 +70,15 @@ export function App() {
       <TransportBar onMessage={onMessage} projectName={projectName} onProjectChange={onProjectChange} />
       <main className="rack">
         <div className="rack-title">
-          <span>Drum rack</span>
+          <button className="collapse" onClick={() => setDrumsOpen(!drumsOpen)} title="Show / hide">
+            {drumsOpen ? '▾' : '▸'} Drum rack
+          </button>
           <span className="rack-hint">drop a wav on a pad · click a pad to hear it</span>
+          <button className="btn small" title="Remove all drum hits" onClick={() => store.clearDrums()}>
+            Clear drums
+          </button>
         </div>
+        {drumsOpen && (
         <div className="rack-body">
           <div className="pad-column">
             <div className="pad-header">
@@ -92,11 +106,34 @@ export function App() {
           </div>
           {pattern && <StepGrid pads={pads} pattern={pattern} />}
         </div>
+        )}
+
+        <div className="rack-title synth-title">
+          <span>Synths</span>
+          <span className="rack-hint">click a track to edit its notes and sound</span>
+        </div>
+        <div className="synth-area">
+          <SynthTracks
+            tracks={tracks}
+            notes={pattern?.notes ?? {}}
+            length={pattern?.length ?? 16}
+            selectedId={selected?.id ?? null}
+            onSelect={setSelectedId}
+          />
+          {selected && pattern ? (
+            <div className="synth-editor">
+              <PianoRoll track={selected} pattern={pattern} songKey={songKey} />
+              <SynthPanel track={selected} />
+            </div>
+          ) : (
+            <div className="synth-empty">Add a synth track to write melodies, basslines and chords.</div>
+          )}
+        </div>
       </main>
       <footer className="status">
         <span>{message}</span>
         <span className="help">
-          Grid: click = add/remove · drag sideways = paint · drag a hit up/down = velocity · right click = remove
+          Click = add/remove · drag = paint / move · drag up/down = velocity · drag a note edge = length · right click = remove
         </span>
       </footer>
     </div>

@@ -1,4 +1,6 @@
 import { renderBuiltinDrum, type BuiltinDrum } from './drumSynth'
+import { SynthTrackNode } from './synth'
+import type { SynthParams } from './synthParams'
 
 /** Parameters of a pad that affect playback (a subset of song Pad). */
 export interface VoiceParams {
@@ -25,6 +27,7 @@ export class AudioEngine {
   private readonly limiter: DynamicsCompressorNode
   private readonly buffers = new Map<string, AudioBuffer>()
   private readonly builtinCache = new Map<BuiltinDrum, AudioBuffer>()
+  private readonly synths = new Map<string, SynthTrackNode>()
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'interactive' })
@@ -105,6 +108,15 @@ export class AudioEngine {
     const panner = ctx.createStereoPanner()
     panner.pan.value = params.pan
 
+    src.connect(amp).connect(panner).connect(this.master)
+    src.onended = () => {
+      src.disconnect()
+      amp.disconnect()
+      panner.disconnect()
+    }
+    // start() must come before stop(), or the browser throws.
+    src.start(t)
+
     const length = buffer.duration / rate
     if (params.decay < length) {
       // Hold briefly, then fade to silence over the decay time.
@@ -115,13 +127,45 @@ export class AudioEngine {
     } else {
       amp.gain.value = gainValue
     }
+  }
 
-    src.connect(amp).connect(panner).connect(this.master)
-    src.onended = () => {
-      src.disconnect()
-      amp.disconnect()
-      panner.disconnect()
+  // ---------- synth tracks ----------
+
+  private synth(trackId: string): SynthTrackNode {
+    let node = this.synths.get(trackId)
+    if (!node) {
+      node = new SynthTrackNode(this.ctx, this.master)
+      this.synths.set(trackId, node)
     }
-    src.start(t)
+    return node
+  }
+
+  /** Set a synth track's bus level. `audible` = false silences it at once (mute / solo). */
+  setSynthMix(trackId: string, volumeDb: number, pan: number, audible: boolean): void {
+    this.synth(trackId).setMix(audible ? dbToGain(volumeDb) : 0, pan)
+  }
+
+  removeSynth(trackId: string): void {
+    this.synths.get(trackId)?.dispose()
+    this.synths.delete(trackId)
+  }
+
+  /** Remove the buses of tracks that no longer exist. */
+  retainSynths(trackIds: Iterable<string>): void {
+    const keep = new Set(trackIds)
+    for (const id of [...this.synths.keys()]) if (!keep.has(id)) this.removeSynth(id)
+  }
+
+  playSynthNote(trackId: string, params: SynthParams, pitch: number, time: number, duration: number, velocity: number): void {
+    this.synth(trackId).playNote(params, pitch, time, duration, velocity)
+  }
+
+  /** Audition a note right now (piano roll clicks). */
+  previewSynthNote(trackId: string, params: SynthParams, pitch: number, velocity = 0.8, duration = 0.25): void {
+    void this.resume().then(() => this.synth(trackId).playNote(params, pitch, this.ctx.currentTime, duration, velocity, true))
+  }
+
+  stopAllSynths(): void {
+    for (const node of this.synths.values()) node.stopAll()
   }
 }

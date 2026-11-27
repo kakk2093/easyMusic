@@ -43,9 +43,14 @@ src/
     engine.ts       # AudioContext, master bus + limiter, pad buffers, playVoice()
     transport.ts    # play/stop/bpm, reads the song at schedule time, playhead
     drumSynth.ts    # built-in drums rendered into Float32Arrays (seeded noise)
+    synthParams.ts  # synth parameter types, limits, built-in presets, sanitizer
+    synth.ts        # SynthTrackNode: poly/mono subtractive synth from native nodes
+    envelope.ts     # ADSR scheduling with exact release start (+ tests)
+  music/
+    scale.ts        # note names, scales, inScale / snapToScale, midiToFreq (+ tests)
   song/             # song model and files, no React
-    types.ts        # Song / Pad / Pattern, value limits
-    defaults.ts     # default song (8 built-in pads + groove)
+    types.ts        # Song / Pad / SynthTrack / Pattern / Note, value limits
+    defaults.ts     # default song (8 built-in pads + groove + offbeat bass)
     serialize.ts    # song.json write/parse/validate (+ tests)
     project.ts      # project folder I/O (File System Access API + fallbacks)
   state/
@@ -68,7 +73,17 @@ docs/song-format.md # song.json format — update it whenever the format changes
 - A song is a folder: `song.json` (all text) + `samples/` + `presets/`.
   Sample paths in json are relative; `..` and absolute paths are rejected.
 - Bump `version` in `song/types.ts` for incompatible format changes and add a
-  migration in `parseSong`; update `docs/song-format.md`.
+  migration in `parseSong`; update `docs/song-format.md`. Current: v2 (v1 still opens).
+- Synth voices are native Web Audio nodes, one fresh chain per note, scheduled
+  ahead with known note-off time. Envelopes never use `cancelAndHoldAtTime`
+  (no Firefox); the release start value is computed analytically in `envelope.ts`.
+  Parameter changes apply to the next note (not to notes already sounding).
+  AudioWorklet is planned for later effects / heavier synths.
+- Notes are positioned in whole steps (1/16). Pads and synth tracks share one id
+  space (`id` keys in `patterns[].steps` / `notes` must be unambiguous).
+- Piano roll: song-wide key (`song.key`); "Snap to key" and "Key only" are view
+  helpers and never rewrite existing notes — the author decides.
+- Web Audio rule learned the hard way: call `source.start()` before `source.stop()`.
 
 ## Debugging in the browser (dev only)
 
@@ -80,7 +95,7 @@ and `scheduledAt < time`.
 ## Roadmap
 
 1. Transport + step grid + drum rack — done.
-2. Synth + piano roll snapped to a scale.
+2. Synth + piano roll snapped to a scale — done.
 3. Mixer, effects, sidechain, swing.
 4. Pattern arrangement on a timeline, WAV export.
 5. Slicer, resample, sample library.

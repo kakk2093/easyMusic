@@ -1,5 +1,7 @@
-import { createDefaultSong, emptySteps, makePad, newPadId } from '../song/defaults'
-import { LIMITS, type Pad, type Song } from '../song/types'
+import { presetCopy, type SynthParams } from '../audio/synthParams'
+import type { SongKey } from '../music/scale'
+import { createDefaultSong, emptySteps, makePad, makeTrack, newPadId, newTrackId } from '../song/defaults'
+import { LIMITS, type Note, type Pad, type Pattern, type Song, type SynthTrack } from '../song/types'
 
 export type SampleState = 'ok' | 'loading' | 'missing' | 'error' | 'empty'
 
@@ -64,22 +66,102 @@ export class Store {
 
   /** Set the velocity of one step (0 removes the hit). */
   setStep(padId: string, step: number, velocity: number): void {
+    const pattern = this.state.song.patterns[0]
+    const row = pattern.steps[padId] ?? emptySteps(pattern.length)
+    if (row[step] === velocity) return
+    const nextRow = row.slice()
+    nextRow[step] = velocity
+    this.setPattern((p) => ({ ...p, steps: { ...p.steps, [padId]: nextRow } }))
+  }
+
+  /** Update the current (first) pattern. */
+  private setPattern(fn: (p: Pattern) => Pattern): void {
     this.setSong((s) => {
       const [pattern, ...rest] = s.patterns
-      const row = pattern.steps[padId] ?? emptySteps(pattern.length)
-      if (row[step] === velocity) return s
-      const nextRow = row.slice()
-      nextRow[step] = velocity
-      return { ...s, patterns: [{ ...pattern, steps: { ...pattern.steps, [padId]: nextRow } }, ...rest] }
+      return { ...s, patterns: [fn(pattern), ...rest] }
     })
   }
 
-  clearPattern(): void {
-    this.setSong((s) => {
-      const [pattern, ...rest] = s.patterns
-      const steps = Object.fromEntries(s.pads.map((p) => [p.id, emptySteps(pattern.length)]))
-      return { ...s, patterns: [{ ...pattern, steps }, ...rest] }
+  /** Remove all drum hits (synth notes stay). */
+  clearDrums(): void {
+    const pads = this.state.song.pads
+    this.setPattern((p) => ({ ...p, steps: Object.fromEntries(pads.map((pad) => [pad.id, emptySteps(p.length)])) }))
+  }
+
+  /** Replace the notes of a synth track in the current pattern. */
+  setNotes(trackId: string, notes: Note[]): void {
+    this.setPattern((p) => ({ ...p, notes: { ...p.notes, [trackId]: notes } }))
+  }
+
+  setKey(key: Partial<SongKey>): void {
+    this.setSong((s) => ({ ...s, key: { ...s.key, ...key } }))
+  }
+
+  /**
+   * Change the pattern length. Growing repeats the existing content
+   * (a one-bar loop becomes two identical bars); shrinking cuts the end.
+   */
+  setPatternLength(length: number): void {
+    const len = Math.round(Math.min(LIMITS.maxPatternLength, Math.max(1, length)))
+    this.setPattern((p) => {
+      if (p.length === len) return p
+      const steps = Object.fromEntries(
+        Object.entries(p.steps).map(([id, row]) => [id, Array.from({ length: len }, (_, i) => row[i % p.length] ?? 0)]),
+      )
+      const notes = Object.fromEntries(
+        Object.entries(p.notes).map(([id, list]) => {
+          const out: Note[] = []
+          for (let offset = 0; offset < len; offset += p.length) {
+            for (const n of list) {
+              const start = n.start + offset
+              if (start < len) out.push({ ...n, start, length: Math.min(n.length, len - start) })
+            }
+          }
+          return [id, out]
+        }),
+      )
+      return { ...p, length: len, steps, notes }
     })
+  }
+
+  // ---------- synth tracks ----------
+
+  /** Adds a synth track with a preset, returns its id (or null when full). */
+  addTrack(presetName = 'Init'): string | null {
+    const song = this.state.song
+    if (song.tracks.length >= LIMITS.maxTracks) return null
+    const id = newTrackId(song)
+    const track = makeTrack(id, presetName === 'Init' ? `Synth ${song.tracks.length + 1}` : presetName, presetName)
+    this.setSong((s) => ({
+      ...s,
+      tracks: [...s.tracks, track],
+      patterns: s.patterns.map((pt) => ({ ...pt, notes: { ...pt.notes, [id]: [] } })),
+    }))
+    return id
+  }
+
+  removeTrack(id: string): void {
+    this.setSong((s) => ({
+      ...s,
+      tracks: s.tracks.filter((t) => t.id !== id),
+      patterns: s.patterns.map((pt) => {
+        const notes = { ...pt.notes }
+        delete notes[id]
+        return { ...pt, notes }
+      }),
+    }))
+  }
+
+  updateTrack(id: string, patch: Partial<Omit<SynthTrack, 'id'>>): void {
+    this.setSong((s) => ({ ...s, tracks: s.tracks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }))
+  }
+
+  setSynth(id: string, synth: SynthParams): void {
+    this.updateTrack(id, { synth })
+  }
+
+  applyPreset(id: string, presetName: string): void {
+    this.updateTrack(id, { synth: presetCopy(presetName) })
   }
 
   /** Adds an empty pad, returns its id (or null when the rack is full). */
